@@ -1,5 +1,6 @@
 #include "Lexer.h"
 #include <iostream>
+
 #ifdef _WIN32
 #include <windows.h>
 #endif
@@ -10,7 +11,18 @@ int main() {
 #endif
 
     Lexer lexer;
-    std::string code = "var n, sum; begin read(n); sum := 0; while n > 0 do begin sum := sum + n; n := n - 1; end; write(sum); end.";
+    std::string code = 
+        "var n, sum;\n"
+        "begin\n"
+        "  read(n);\n"
+        "  sum := 0;\n"
+        "  while n > 0 do\n"
+        "  begin\n"
+        "    sum := sum + n;\n"
+        "    n := n - 1;\n"
+        "  end;\n"
+        "  write(sum);\n"
+        "end.";
 
     if (!lexer.analyze(code)) {
         std::cout << "Ошибка на позиции " << lexer.getErrorPos()
@@ -18,10 +30,14 @@ int main() {
         return 1;
     }
 
+    std::cout << "--- СПИСОК ТОКЕНОВ ---\n";
     for (const auto& t : lexer.getTokens()) {
         std::cout << "[" << t.pos << "] " << t.raw
                   << " -> " << tokenTypeToString(t.type)
                   << " (index=" << t.index << ")\n";
     }
+
+    lexer.getVarTable().printTable();
+
     return 0;
 }

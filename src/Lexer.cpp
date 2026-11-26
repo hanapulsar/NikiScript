@@ -35,14 +35,6 @@ bool Lexer::isSpecChar(char c) {
            c == ';' || c == ',' || c == '.' || c == '(' || c == ')';
 }
 
-int Lexer::addVar(const std::string& name) {
-    for (int i = 0; i < static_cast<int>(tempVarNames.size()); ++i) {
-        if (tempVarNames[i] == name) return i;
-    }
-    tempVarNames.push_back(name);
-    return static_cast<int>(tempVarNames.size()) - 1;
-}
-
 int Lexer::addConst(int value) {
     for (int i = 0; i < static_cast<int>(constTable.size()); ++i) {
         if (constTable[i] == value) return i;
@@ -65,7 +57,7 @@ bool Lexer::addWordToken(const std::string& word, int pos) {
         }
     }
 
-    int varIndex = addVar(word);
+    int varIndex = varTable.insertOrGet(word);
     tokens.push_back({ELexType::Var, varIndex, pos, word});
     return true;
 }
@@ -103,7 +95,7 @@ bool Lexer::addSpecToken(char c, int pos) {
 
 bool Lexer::analyze(const std::string& input) {
     tokens.clear();
-    tempVarNames.clear();
+    varTable.clear();
     constTable.clear();
     errorMsg.clear();
     errorPos = -1;

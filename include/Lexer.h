@@ -1,5 +1,6 @@
 #pragma once
 #include "Token.h"
+#include "HashTable.h"
 #include <string>
 #include <vector>
 
@@ -8,7 +9,7 @@ private:
     enum class EState { S, Ai, Ac, Acol, Assign, Aspec, E, F };
 
     std::vector<Token> tokens;
-    std::vector<std::string> tempVarNames; // TODO change to HashTable
+    IdentifierHashTable varTable;
     std::vector<int> constTable;
     
     std::string errorMsg;
@@ -16,7 +17,6 @@ private:
 
     static bool isSpecChar(char c);
 
-    int addVar(const std::string& name);
     int addConst(int value);
 
     bool addWordToken(const std::string& word, int pos);
@@ -28,6 +28,11 @@ public:
 
     const std::vector<Token>& getTokens() const { return tokens; }
     
+    IdentifierHashTable& getVarTable() { return varTable; }
+    const IdentifierHashTable& getVarTable() const { return varTable; }
+
+    const std::vector<int>& getConstTable() const { return constTable; }
+
     const std::string& getErrorMsg() const { return errorMsg; }
     int getErrorPos() const { return errorPos; }
 };
