@@ -1,7 +1,7 @@
 #pragma once
 #include "Token.h"
-#include <vector>
 #include <string>
+#include <vector>
 
 class Lexer {
 private:
@@ -26,6 +26,8 @@ private:
 public:
     bool analyze(const std::string& input);
 
-    //getters
+    const std::vector<Token>& getTokens() const { return tokens; }
     
+    const std::string& getErrorMsg() const { return errorMsg; }
+    int getErrorPos() const { return errorPos; }
 };
