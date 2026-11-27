@@ -20,7 +20,18 @@ private:
     void next();
     void setError(const std::string& msg);
 
+    bool Program();
+    bool VarList();
+    bool StmtList();
+    bool Statement();
+    bool Condition();
+    bool ArithExpr();
+    bool Operand();
+
 public:
+    Parser(const std::vector<Token>& toks,
+           IdentifierHashTable& vars,
+           Poliz& outPoliz);
 
     bool parse();
 

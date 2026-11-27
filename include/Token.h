@@ -49,4 +49,4 @@ inline const char* tokenTypeToString(ELexType type) {
         case ELexType::Const:      return "Const";
     }
     return "Unknown";
-};
+}
