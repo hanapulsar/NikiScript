@@ -1,12 +1,18 @@
 #include "Interpreter.h"
 #include <iostream>
 #include <stdexcept>
-#include <sstream>
 
 Interpreter::Interpreter(const Poliz& p,
                          IdentifierHashTable& vars,
                          const std::vector<Value>& consts)
-    : poliz(p), varTable(vars), constTable(consts), pos(0) {}
+    : poliz(p), varTable(vars), constTable(consts), pos(0), pendingInputVar(-1) {}
+
+void Interpreter::reset() {
+    stack.clear();
+    outputs.clear();
+    pos = 0;
+    pendingInputVar = -1;
+}
 
 void Interpreter::pushVal(const Value& val) {
     StackItem item;
@@ -47,7 +53,6 @@ void Interpreter::pushElm(const PostfixEntry& entry) {
             break;
         }
         case EEntryType::CmdPtr:
-            // Адрес перехода в ПОЛИЗе храним как целочисленный Value
             pushVal(Value(entry.index));
             break;
         case EEntryType::Cmd:
@@ -70,6 +75,115 @@ void Interpreter::setVarAndPop(const Value& val) {
     VarEntry& var = varTable.getByIndex(item.varRef);
     var.value = val;
     var.initialized = true;
+}
+
+std::string Interpreter::getPendingInputVarName() const {
+    if (pendingInputVar < 0) return "";
+    return varTable.getByIndex(pendingInputVar).name;
+}
+
+void Interpreter::provideInput(const std::string& inputStr) {
+    if (pendingInputVar < 0) return;
+
+    VarEntry& var = varTable.getByIndex(pendingInputVar);
+    try {
+        if (inputStr.find('.') != std::string::npos) {
+            var.value = Value(std::stod(inputStr));
+        } else {
+            var.value = Value(std::stoi(inputStr));
+        }
+        var.initialized = true;
+        pendingInputVar = -1;
+    } catch (...) {
+        throw std::runtime_error("Некорректный формат числа при вводе: " + inputStr);
+    }
+}
+
+Interpreter::EStatus Interpreter::step() {
+    if (pendingInputVar != -1) {
+        return EStatus::WaitingInput;
+    }
+    if (pos >= poliz.size()) {
+        return EStatus::Finished;
+    }
+
+    const PostfixEntry& entry = poliz.at(pos);
+
+    if (entry.type == EEntryType::Cmd) {
+        ECmd cmd = static_cast<ECmd>(entry.index);
+
+        switch (cmd) {
+            case ECmd::JMP: {
+                int targetAddr = popVal().asInt();
+                if (targetAddr < 0 || targetAddr > poliz.size()) {
+                    throw std::runtime_error("Некорректный адрес перехода JMP");
+                }
+                pos = targetAddr;
+                return (pos >= poliz.size()) ? EStatus::Finished : EStatus::Running;
+            }
+
+            case ECmd::JZ: {
+                Value target = popVal();
+                Value cond = popVal();
+                if (!cond.asBool()) {
+                    int targetAddr = target.asInt();
+                    if (targetAddr < 0 || targetAddr > poliz.size()) {
+                        throw std::runtime_error("Некорректный адрес перехода JZ");
+                    }
+                    pos = targetAddr;
+                    return (pos >= poliz.size()) ? EStatus::Finished : EStatus::Running;
+                }
+                break;
+            }
+
+            case ECmd::ADD: { Value b = popVal(); Value a = popVal(); pushVal(a + b); break; }
+            case ECmd::SUB: { Value b = popVal(); Value a = popVal(); pushVal(a - b); break; }
+            case ECmd::MUL: { Value b = popVal(); Value a = popVal(); pushVal(a * b); break; }
+            case ECmd::DIV: { Value b = popVal(); Value a = popVal(); pushVal(a / b); break; }
+            case ECmd::NEG: { pushVal(valNeg(popVal())); break; }
+
+            case ECmd::AND: { Value b = popVal(); Value a = popVal(); pushVal(valAnd(a, b)); break; }
+            case ECmd::OR:  { Value b = popVal(); Value a = popVal(); pushVal(valOr(a, b));  break; }
+            case ECmd::NOT: { pushVal(valNot(popVal())); break; }
+
+            case ECmd::CMPE:  { Value b = popVal(); Value a = popVal(); pushVal(valEqual(a, b));        break; }
+            case ECmd::CMPNE: { Value b = popVal(); Value a = popVal(); pushVal(valNotEqual(a, b));     break; }
+            case ECmd::CMPL:  { Value b = popVal(); Value a = popVal(); pushVal(valLess(a, b));         break; }
+            case ECmd::CMPLE: { Value b = popVal(); Value a = popVal(); pushVal(valLessEqual(a, b));    break; }
+            case ECmd::CMPG:  { Value b = popVal(); Value a = popVal(); pushVal(valGreater(a, b));      break; }
+            case ECmd::CMPGE: { Value b = popVal(); Value a = popVal(); pushVal(valGreaterEqual(a, b)); break; }
+
+            case ECmd::SET: {
+                Value val = popVal();
+                setVarAndPop(val);
+                break;
+            }
+
+            case ECmd::INP: {
+                if (stack.empty()) {
+                    throw std::runtime_error("Ошибка стека в команде INP");
+                }
+                StackItem item = stack.back();
+                stack.pop_back();
+                if (item.kind != StackItem::Kind::VarRef) {
+                    throw std::runtime_error("Команда INP ожидает переменную в стеке");
+                }
+                pendingInputVar = item.varRef;
+                pos++;
+                return EStatus::WaitingInput;
+            }
+
+            case ECmd::OUT: {
+                outputs.push_back(popVal().toString());
+                break;
+            }
+        }
+    } else {
+        pushElm(entry);
+    }
+
+    pos++;
+    return (pos >= poliz.size()) ? EStatus::Finished : EStatus::Running;
 }
 
 void Interpreter::printDebugState() const {
@@ -102,132 +216,31 @@ void Interpreter::printDebugState() const {
 }
 
 void Interpreter::run(bool stepByStep) {
-    stack.clear();
-    pos = 0;
+    reset();
+    size_t printedOutputs = 0;
 
-    while (pos < poliz.size()) {
+    while (true) {
         if (stepByStep) {
             printDebugState();
             std::cout << "Нажмите Enter для выполнения шага...";
             std::cin.get();
         }
 
-        const PostfixEntry& entry = poliz.at(pos);
+        EStatus status = step();
 
-        if (entry.type == EEntryType::Cmd) {
-            ECmd cmd = static_cast<ECmd>(entry.index);
-
-            switch (cmd) {
-                case ECmd::JMP: {
-                    Value target = popVal();
-                    int targetAddr = target.asInt();
-                    if (targetAddr < 0 || targetAddr > poliz.size()) {
-                        throw std::runtime_error("Некорректный адрес перехода JMP");
-                    }
-                    pos = targetAddr;
-                    continue;
-                }
-
-                case ECmd::JZ: {
-                    Value target = popVal();
-                    Value cond = popVal();
-                    if (!cond.asBool()) {
-                        int targetAddr = target.asInt();
-                        if (targetAddr < 0 || targetAddr > poliz.size()) {
-                            throw std::runtime_error("Некорректный адрес перехода JZ");
-                        }
-                        pos = targetAddr;
-                        continue;
-                    }
-                    break;
-                }
-
-                case ECmd::ADD: {
-                    Value b = popVal();
-                    Value a = popVal();
-                    pushVal(a + b);
-                    break;
-                }
-
-                case ECmd::SUB: {
-                    Value b = popVal();
-                    Value a = popVal();
-                    pushVal(a - b);
-                    break;
-                }
-
-                case ECmd::CMPE: {
-                    Value b = popVal();
-                    Value a = popVal();
-                    pushVal(valEqual(a, b));
-                    break;
-                }
-
-                case ECmd::CMPL: {
-                    Value b = popVal();
-                    Value a = popVal();
-                    pushVal(valLess(a, b));
-                    break;
-                }
-
-                case ECmd::CMPG: {
-                    Value b = popVal();
-                    Value a = popVal();
-                    pushVal(valGreater(a, b));
-                    break;
-                }
-
-                case ECmd::SET: {
-                    Value val = popVal();
-                    setVarAndPop(val);
-                    break;
-                }
-
-                case ECmd::INP: {
-                    if (stack.empty()) {
-                        throw std::runtime_error("Ошибка стека в команде INP");
-                    }
-                    StackItem item = stack.back();
-                    stack.pop_back();
-
-                    if (item.kind != StackItem::Kind::VarRef) {
-                        throw std::runtime_error("Команда INP ожидает переменную в стеке");
-                    }
-
-                    VarEntry& var = varTable.getByIndex(item.varRef);
-                    std::cout << "Введите значение " << var.name << ": ";
-                    
-                    std::string inputStr;
-                    std::cin >> inputStr;
-                    std::cin.ignore(10000, '\n');
-
-                    // Пытаемся распарсить как int или как double
-                    try {
-                        if (inputStr.find('.') != std::string::npos) {
-                            var.value = Value(std::stod(inputStr));
-                        } else {
-                            var.value = Value(std::stoi(inputStr));
-                        }
-                        var.initialized = true;
-                    } catch (...) {
-                        throw std::runtime_error("Некорректный формат числа при вводе: " + inputStr);
-                    }
-                    break;
-                }
-
-                case ECmd::OUT: {
-                    std::cout << "[Вывод] " << popVal().toString() << "\n";
-                    break;
-                }
-
-                default:
-                    throw std::runtime_error("Неизвестная команда ПОЛИЗа");
-            }
-        } else {
-            pushElm(entry);
+        while (printedOutputs < outputs.size()) {
+            std::cout << "[Вывод] " << outputs[printedOutputs++] << "\n";
         }
 
-        pos++;
+        if (status == EStatus::WaitingInput) {
+            std::cout << "Введите значение " << getPendingInputVarName() << ": ";
+            std::string inputStr;
+            std::cin >> inputStr;
+            std::cin.ignore(10000, '\n');
+            provideInput(inputStr);
+        } else if (status == EStatus::Finished) {
+            break;
+        }
     }
 
     std::cout << "\nВыполнение программы завершено.\n";

@@ -84,3 +84,54 @@ inline bool operator==(const Value& a, const Value& b) {
 inline bool operator!=(const Value& a, const Value& b) {
     return !(a == b);
 }
+
+inline Value operator*(const Value& a, const Value& b) {
+    if (a.isDouble() || b.isDouble()) {
+        return Value(a.asDouble() * b.asDouble());
+    }
+    return Value(a.intVal * b.intVal);
+}
+
+inline Value operator/(const Value& a, const Value& b) {
+    if (b.asDouble() == 0.0) {
+        throw std::runtime_error("Ошибка выполнения: деление на ноль");
+    }
+    if (!a.isDouble() && !b.isDouble() && (a.intVal % b.intVal == 0)) {
+        return Value(a.intVal / b.intVal);
+    }
+    return Value(a.asDouble() / b.asDouble());
+}
+
+inline Value valNeg(const Value& a) {
+    return a.isDouble() ? Value(-a.doubleVal) : Value(-a.intVal);
+}
+
+inline Value valNotEqual(const Value& a, const Value& b) {
+    return Value((a == b) ? 0 : 1);
+}
+
+inline Value valLessEqual(const Value& a, const Value& b) {
+    bool res = (a.isDouble() || b.isDouble())
+        ? (a.asDouble() <= b.asDouble())
+        : (a.intVal <= b.intVal);
+    return Value(res ? 1 : 0);
+}
+
+inline Value valGreaterEqual(const Value& a, const Value& b) {
+    bool res = (a.isDouble() || b.isDouble())
+        ? (a.asDouble() >= b.asDouble())
+        : (a.intVal >= b.intVal);
+    return Value(res ? 1 : 0);
+}
+
+inline Value valAnd(const Value& a, const Value& b) {
+    return Value((a.asBool() && b.asBool()) ? 1 : 0);
+}
+
+inline Value valOr(const Value& a, const Value& b) {
+    return Value((a.asBool() || b.asBool()) ? 1 : 0);
+}
+
+inline Value valNot(const Value& a) {
+    return Value((!a.asBool()) ? 1 : 0);
+}
