@@ -38,6 +38,6 @@ public:
 
     static const char* cmdToString(ECmd cmd);
     void print(const IdentifierHashTable& varTable,
-               const std::vector<int>& constTable,
+               const std::vector<Value>& constTable,
                int highlightPos = -1) const;
 };

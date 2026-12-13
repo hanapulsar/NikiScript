@@ -35,7 +35,7 @@ bool Lexer::isSpecChar(char c) {
            c == ';' || c == ',' || c == '.' || c == '(' || c == ')';
 }
 
-int Lexer::addConst(int value) {
+int Lexer::addConst(Value value) {
     for (int i = 0; i < static_cast<int>(constTable.size()); ++i) {
         if (constTable[i] == value) return i;
     }
@@ -70,7 +70,7 @@ bool Lexer::addConstToken(const std::string& numStr, int pos) {
             errorPos = pos;
             return false;
         }
-        int constIndex = addConst(static_cast<int>(val));
+        int constIndex = addConst(Value(static_cast<int>(val)));
         tokens.push_back({ELexType::Const, constIndex, pos, numStr});
         return true;
     } catch (...) {

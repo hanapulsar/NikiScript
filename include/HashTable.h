@@ -1,13 +1,14 @@
 #pragma once
 #include <string>
 #include <vector>
+#include "Value.h"
 
 struct VarEntry {
     int id;
     std::string name;
     bool declared;
     bool initialized;
-    int value;
+    Value value;
 };
 
 class IdentifierHashTable {

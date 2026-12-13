@@ -43,7 +43,7 @@ const char* Poliz::cmdToString(ECmd cmd) {
 }
 
 void Poliz::print(const IdentifierHashTable& varTable,
-                  const std::vector<int>& constTable,
+                  const std::vector<Value>& constTable,
                   int highlightPos) const {
     std::cout << "\n=== POLIZ ===\n";
     for (int i = 0; i < static_cast<int>(entries.size()); ++i) {
@@ -59,7 +59,7 @@ void Poliz::print(const IdentifierHashTable& varTable,
                 std::cout << varTable.getByIndex(e.index).name << " (var)";
                 break;
             case EEntryType::Const:
-                std::cout << constTable.at(e.index);
+                std::cout << constTable.at(e.index).toString();
                 break;
             case EEntryType::CmdPtr:
                 std::cout << "@" << e.index;

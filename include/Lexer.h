@@ -10,14 +10,14 @@ private:
 
     std::vector<Token> tokens;
     IdentifierHashTable varTable;
-    std::vector<int> constTable;
+    std::vector<Value> constTable;
     
     std::string errorMsg;
     int errorPos = -1;
 
     static bool isSpecChar(char c);
 
-    int addConst(int value);
+    int addConst(Value value);
 
     bool addWordToken(const std::string& word, int pos);
     bool addConstToken(const std::string& numStr, int pos);
@@ -31,7 +31,7 @@ public:
     IdentifierHashTable& getVarTable() { return varTable; }
     const IdentifierHashTable& getVarTable() const { return varTable; }
 
-    const std::vector<int>& getConstTable() const { return constTable; }
+    const std::vector<Value>& getConstTable() const { return constTable; }
 
     const std::string& getErrorMsg() const { return errorMsg; }
     int getErrorPos() const { return errorPos; }

@@ -103,7 +103,7 @@ int main() {
     for (int i = 0; i < lexer.getVarTable().count(); ++i) {
         const VarEntry& v = lexer.getVarTable().getByIndex(i);
         std::cout << v.name << " = "
-                  << (v.initialized ? std::to_string(v.value) : "?") << "\n";
+                  << (v.initialized ? v.value.toString() : "?") << "\n";
     }
 
     return 0;
