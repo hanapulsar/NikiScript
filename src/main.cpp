@@ -1,7 +1,12 @@
 #include "Lexer.h"
 #include "Poliz.h"
 #include "Parser.h"
+#include "Interpreter.h"
+
 #include <iostream>
+#include <fstream>
+#include <sstream>
+#include <string>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -16,75 +21,92 @@ void printErrorWithLine(const std::string& code, int pos, const std::string& msg
     std::cout << "Ошибка [строка " << line << ", столбец " << col << "]: " << msg << "\n";
 }
 
-void testProgram(const std::string& title, const std::string& code) {
-    std::cout << "\n==============================\n";
-    std::cout << "ТЕСТ: " << title << "\n";
-    std::cout << "==============================\n";
-
-    Lexer lexer;
-    if (!lexer.analyze(code)) {
-        printErrorWithLine(code, lexer.getErrorPos(), "Лексическая: " + lexer.getErrorMsg());
-        return;
-    }
-
-    Poliz poliz;
-    Parser parser(lexer.getTokens(), lexer.getVarTable(), poliz);
-    if (!parser.parse()) {
-        printErrorWithLine(code, parser.getErrorPos(), "Парсер: " + parser.getErrorMsg());
-        return;
-    }
-
-    std::cout << "УСПЕХ! Анализ пройден.\n";
-    poliz.print(lexer.getVarTable(), lexer.getConstTable());
-    lexer.getVarTable().printTable();
+bool loadFile(const std::string& path, std::string& outText) {
+    std::ifstream file(path);
+    if (!file.is_open()) return false;
+    std::ostringstream ss;
+    ss << file.rdbuf();
+    outText = ss.str();
+    return true;
 }
 
 int main() {
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
+    SetConsoleCP(CP_UTF8);
 #endif
 
-    // 1. Корректная программа (сумма от 1 до n)
-    testProgram("Корректная программа",
-        "var n, sum;\n"
-        "begin\n"
-        "  read(n);\n"
-        "  sum := 0;\n"
-        "  while n > 0 do\n"
-        "  begin\n"
-        "    sum := sum + n;\n"
-        "    n := n - 1;\n"
-        "  end;\n"
-        "  write(sum);\n"
-        "end."
-    );
+    std::string code;
+    std::cout << "Введите путь к файлу программы (или нажмите Enter для тестового примера): ";
+    std::string path;
+    std::getline(std::cin, path);
 
-    // 2. Семантическая ошибка: переменная не объявлена в var
-    testProgram("Необъявленная переменная",
-        "var n;\n"
-        "begin\n"
-        "  sum := 5;\n"
-        "end."
-    );
+    if (path.empty()) {
+        code =
+            "var n, sum;\n"
+            "begin\n"
+            "  read(n);\n"
+            "  sum := 0;\n"
+            "  while n > 0 do\n"
+            "  begin\n"
+            "    sum := sum + n;\n"
+            "    n := n - 1;\n"
+            "  end;\n"
+            "  write(sum);\n"
+            "end.\n";
+    } else if (!loadFile(path, code)) {
+        std::cout << "Не удалось открыть файл: " << path << "\n";
+        return 1;
+    }
 
-    // 3. Семантическая ошибка: повторное объявление
-    testProgram("Дубликат в var",
-        "var n, n;\n"
-        "begin\n"
-        "  n := 1;\n"
-        "end."
-    );
+    std::cout << "\n--- ИСХОДНЫЙ КОД ---\n" << code << "\n";
 
-    // 4. Синтаксическая ошибка: забыли ';' или 'do'
-    testProgram("Синтаксическая ошибка",
-        "var n;\n"
-        "begin\n"
-        "  while n > 0\n"
-        "    n := n - 1;\n"
-        "end."
-    );
+    // 1. Лексический анализ
+    Lexer lexer;
+    if (!lexer.analyze(code)) {
+        printErrorWithLine(code, lexer.getErrorPos(), "Лексическая ошибка: " + lexer.getErrorMsg());
+        return 1;
+    }
+
+    // 2. Синтаксический анализ + генерация ПОЛИЗа
+    Poliz poliz;
+    Parser parser(lexer.getTokens(), lexer.getVarTable(), poliz);
+    if (!parser.parse()) {
+        printErrorWithLine(code, parser.getErrorPos(), "Ошибка: " + parser.getErrorMsg());
+        return 1;
+    }
+
+    std::cout << "Лексический и синтаксический анализ пройдены успешно!\n";
+    poliz.print(lexer.getVarTable(), lexer.getConstTable());
+    lexer.getVarTable().printTable();
+
+    // 3. Интерпретация
+    std::cout << "\nВыберите режим выполнения:\n"
+              << "1 - обычный запуск\n"
+              << "2 - пошаговая отладка\n"
+              << "> ";
+    int mode = 1;
+    if (!(std::cin >> mode)) {
+        mode = 1;
+    }
+    std::cin.ignore(10000, '\n');
+
+    try {
+        Interpreter interpreter(poliz, lexer.getVarTable(), lexer.getConstTable());
+        interpreter.run(mode == 2);
+    } catch (const std::exception& e) {
+        std::cout << "\nОшибка времени выполнения: " << e.what() << "\n";
+        return 1;
+    }
+
+    std::cout << "\n--- ИТОГОВЫЕ ЗНАЧЕНИЯ ПЕРЕМЕННЫХ ---\n";
+    for (int i = 0; i < lexer.getVarTable().count(); ++i) {
+        const VarEntry& v = lexer.getVarTable().getByIndex(i);
+        std::cout << v.name << " = "
+                  << (v.initialized ? std::to_string(v.value) : "?") << "\n";
+    }
 
     return 0;
 }
 
-// g++ -std=c++17 -Wall -Wextra -Iinclude src/HashTable.cpp src/Lexer.cpp src/Poliz.cpp src/Parser.cpp src/main.cpp -o interp.exe
+// g++ -std=c++17 -Wall -Wextra -Iinclude src/HashTable.cpp src/Lexer.cpp src/Poliz.cpp src/Parser.cpp src/Interpreter.cpp src/main.cpp -o interp.exe
