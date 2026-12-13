@@ -36,28 +36,8 @@ int main() {
     SetConsoleCP(CP_UTF8);
 #endif
 
-    std::string code;
-    std::cout << "Введите путь к файлу программы (или нажмите Enter для тестового примера): ";
-    std::string path;
-    std::getline(std::cin, path);
-
-    if (path.empty()) {
-        code =
-            "var n, sum;\n"
-            "begin\n"
-            "  read(n);\n"
-            "  sum := 0;\n"
-            "  while n > 0 do\n"
-            "  begin\n"
-            "    sum := sum + n;\n"
-            "    n := n - 1;\n"
-            "  end;\n"
-            "  write(sum);\n"
-            "end.\n";
-    } else if (!loadFile(path, code)) {
-        std::cout << "Не удалось открыть файл: " << path << "\n";
-        return 1;
-    }
+    const std::string code =
+        "if a <= 3.14 and not (b <> 0) then a := a * 2.5 / 2 else a := 0;";
 
     std::cout << "\n--- ИСХОДНЫЙ КОД ---\n" << code << "\n";
 
@@ -67,6 +47,20 @@ int main() {
         printErrorWithLine(code, lexer.getErrorPos(), "Лексическая ошибка: " + lexer.getErrorMsg());
         return 1;
     }
+
+    std::cout << "\n--- ТОКЕНЫ ---\n";
+    for (const Token& token : lexer.getTokens()) {
+        std::cout << tokenTypeToString(token.type)
+                  << " | raw=\"" << token.raw
+                  << "\" | pos=" << token.pos
+                  << " | index=" << token.index << "\n";
+    }
+    std::cout << "\n--- КОНСТАНТЫ ---\n";
+    for (int i = 0; i < static_cast<int>(lexer.getConstTable().size()); ++i) {
+        std::cout << i << ": " << lexer.getConstTable()[i].toString()
+                  << " (" << (lexer.getConstTable()[i].isDouble() ? "double" : "int") << ")\n";
+    }
+    return 0;
 
     // 2. Синтаксический анализ + генерация ПОЛИЗа
     Poliz poliz;

@@ -15,29 +15,40 @@ const TermEntry TERMINAL_TABLE[] = {
     {4,  "do",    ELexType::Do},
     {5,  "read",  ELexType::Read},
     {6,  "write", ELexType::Write},
-    {7,  ":=",    ELexType::Assign},
-    {8,  "+",     ELexType::Ao},
-    {9,  "-",     ELexType::Ao},
-    {10, "<",     ELexType::Rel},
-    {11, ">",     ELexType::Rel},
-    {12, "=",     ELexType::Rel},
-    {13, ";",     ELexType::Semicolon},
-    {14, ",",     ELexType::Comma},
-    {15, ".",     ELexType::Dot},
-    {16, "(",     ELexType::OpenParen},
-    {17, ")",     ELexType::CloseParen}
+    {7,  "if",    ELexType::If},
+    {8,  "then",  ELexType::Then},
+    {9,  "else",  ELexType::Else},
+    {10, "and",   ELexType::And},
+    {11, "or",    ELexType::Or},
+    {12, "not",   ELexType::Not},
+    {13, ":=",    ELexType::Assign},
+    {14, "+",     ELexType::Ao},
+    {15, "-",     ELexType::Ao},
+    {16, "*",     ELexType::Mul},
+    {17, "/",     ELexType::Mul},
+    {18, "<",     ELexType::Rel},
+    {19, ">",     ELexType::Rel},
+    {20, "=",     ELexType::Rel},
+    {21, "<=",    ELexType::Rel},
+    {22, ">=",    ELexType::Rel},
+    {23, "<>",    ELexType::Rel},
+    {24, ";",     ELexType::Semicolon},
+    {25, ",",     ELexType::Comma},
+    {26, ".",     ELexType::Dot},
+    {27, "(",     ELexType::OpenParen},
+    {28, ")",     ELexType::CloseParen}
 };
 
 const int TERMINAL_COUNT = sizeof(TERMINAL_TABLE) / sizeof(TERMINAL_TABLE[0]);
 
 bool Lexer::isSpecChar(char c) {
-    return c == '+' || c == '-' || c == '<' || c == '>' || c == '=' ||
+    return c == '+' || c == '-' || c == '*' || c == '/' || c == '=' ||
            c == ';' || c == ',' || c == '.' || c == '(' || c == ')';
 }
 
 int Lexer::addConst(Value value) {
     for (int i = 0; i < static_cast<int>(constTable.size()); ++i) {
-        if (constTable[i] == value) return i;
+        if (constTable[i].type == value.type && constTable[i] == value) return i;
     }
     constTable.push_back(value);
     return static_cast<int>(constTable.size()) - 1;
@@ -50,7 +61,7 @@ bool Lexer::addWordToken(const std::string& word, int pos) {
         return false;
     }
 
-    for (int i = 0; i <= 6; ++i) {
+    for (int i = 0; i <= 12; ++i) {
         if (word == TERMINAL_TABLE[i].symbol) {
             tokens.push_back({TERMINAL_TABLE[i].type, TERMINAL_TABLE[i].index, pos, word});
             return true;
@@ -64,14 +75,20 @@ bool Lexer::addWordToken(const std::string& word, int pos) {
 
 bool Lexer::addConstToken(const std::string& numStr, int pos) {
     try {
-        long long val = std::stoll(numStr);
-        if (val > 32767) {
-            errorMsg = "Константа превышает допустимый предел 32767: " + numStr;
-            errorPos = pos;
-            return false;
+        if (numStr.find('.') != std::string::npos) {
+            double val = std::stod(numStr);
+            int constIndex = addConst(Value(val));
+            tokens.push_back({ELexType::Const, constIndex, pos, numStr});
+        } else {
+            long long val = std::stoll(numStr);
+            if (val > 32767) {
+                errorMsg = "Константа превышает допустимый предел 32767: " + numStr;
+                errorPos = pos;
+                return false;
+            }
+            int constIndex = addConst(Value(static_cast<int>(val)));
+            tokens.push_back({ELexType::Const, constIndex, pos, numStr});
         }
-        int constIndex = addConst(Value(static_cast<int>(val)));
-        tokens.push_back({ELexType::Const, constIndex, pos, numStr});
         return true;
     } catch (...) {
         errorMsg = "Некорректная числовая константа: " + numStr;
@@ -82,7 +99,7 @@ bool Lexer::addConstToken(const std::string& numStr, int pos) {
 
 bool Lexer::addSpecToken(char c, int pos) {
     std::string sym(1, c);
-    for (int i = 7; i < TERMINAL_COUNT; ++i) {
+    for (int i = 13; i < TERMINAL_COUNT; ++i) {
         if (sym == TERMINAL_TABLE[i].symbol) {
             tokens.push_back({TERMINAL_TABLE[i].type, TERMINAL_TABLE[i].index, pos, sym});
             return true;
@@ -128,6 +145,16 @@ bool Lexer::analyze(const std::string& input) {
                     startPos = i;
                     state = EState::Acol;
                     i++;
+                } else if (c == '<') {
+                    buf = c;
+                    startPos = i;
+                    state = EState::Aless;
+                    i++;
+                } else if (c == '>') {
+                    buf = c;
+                    startPos = i;
+                    state = EState::Agreater;
+                    i++;
                 } else if (isSpecChar(c)) {
                     if (!addSpecToken(c, static_cast<int>(i))) {
                         state = EState::E;
@@ -160,6 +187,10 @@ bool Lexer::analyze(const std::string& input) {
                 if (std::isdigit(uc)) {
                     buf += c;
                     i++;
+                } else if (c == '.') {
+                    buf += c;
+                    state = EState::Adot;
+                    i++;
                 } else if (std::isalpha(uc)) {
                     errorMsg = "Идентификатор не может начинаться с цифры (символ '" + std::string(1, c) + "')";
                     errorPos = static_cast<int>(i);
@@ -174,9 +205,39 @@ bool Lexer::analyze(const std::string& input) {
                 }
                 break;
 
+            case EState::Adot:
+                if (std::isdigit(uc)) {
+                    buf += c;
+                    state = EState::Areal;
+                    i++;
+                } else {
+                    errorMsg = "После точки в числе ожидается цифра";
+                    errorPos = static_cast<int>(i);
+                    state = EState::E;
+                }
+                break;
+
+            case EState::Areal:
+                if (std::isdigit(uc)) {
+                    buf += c;
+                    i++;
+                } else if (std::isalpha(uc) || c == '.') {
+                    errorMsg = "Некорректная запись вещественного числа";
+                    errorPos = static_cast<int>(i);
+                    state = EState::E;
+                } else {
+                    if (!addConstToken(buf, static_cast<int>(startPos))) {
+                        state = EState::E;
+                    } else {
+                        buf.clear();
+                        state = EState::S;
+                    }
+                }
+                break;
+
             case EState::Acol:
                 if (c == '=') {
-                    tokens.push_back({ELexType::Assign, 7, static_cast<int>(startPos), ":="});
+                    tokens.push_back({ELexType::Assign, 13, static_cast<int>(startPos), ":="});
                     buf.clear();
                     state = EState::S;
                     i++;
@@ -184,6 +245,37 @@ bool Lexer::analyze(const std::string& input) {
                     errorMsg = "После ':' ожидается '='";
                     errorPos = static_cast<int>(i);
                     state = EState::E;
+                }
+                break;
+
+            case EState::Aless:
+                if (c == '=') {
+                    tokens.push_back({ELexType::Rel, 21, static_cast<int>(startPos), "<="});
+                    buf.clear();
+                    state = EState::S;
+                    i++;
+                } else if (c == '>') {
+                    tokens.push_back({ELexType::Rel, 23, static_cast<int>(startPos), "<>"});
+                    buf.clear();
+                    state = EState::S;
+                    i++;
+                } else {
+                    tokens.push_back({ELexType::Rel, 18, static_cast<int>(startPos), "<"});
+                    buf.clear();
+                    state = EState::S;
+                }
+                break;
+
+            case EState::Agreater:
+                if (c == '=') {
+                    tokens.push_back({ELexType::Rel, 22, static_cast<int>(startPos), ">="});
+                    buf.clear();
+                    state = EState::S;
+                    i++;
+                } else {
+                    tokens.push_back({ELexType::Rel, 19, static_cast<int>(startPos), ">"});
+                    buf.clear();
+                    state = EState::S;
                 }
                 break;
 

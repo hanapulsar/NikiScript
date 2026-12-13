@@ -6,7 +6,7 @@
 
 class Lexer {
 private:
-    enum class EState { S, Ai, Ac, Acol, Assign, Aspec, E, F };
+    enum class EState { S, Ai, Ac, Acol, Adot, Areal, Aless, Agreater, E, F };
 
     std::vector<Token> tokens;
     IdentifierHashTable varTable;

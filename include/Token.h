@@ -9,8 +9,15 @@ enum class ELexType {
     Do,         // do
     Read,       // read
     Write,      // write
+    If,         // if
+    Then,       // then
+    Else,       // else
+    And,        // and
+    Or,         // or
+    Not,        // not
     Assign,     // :=
     Ao,         // + -
+    Mul,        // * /
     Rel,        // < > =
     Semicolon,  // ;
     Comma,      // ,
@@ -37,8 +44,15 @@ inline const char* tokenTypeToString(ELexType type) {
         case ELexType::Do:         return "Do";
         case ELexType::Read:       return "Read";
         case ELexType::Write:      return "Write";
+        case ELexType::If:         return "If";
+        case ELexType::Then:       return "Then";
+        case ELexType::Else:       return "Else";
+        case ELexType::And:        return "And";
+        case ELexType::Or:         return "Or";
+        case ELexType::Not:        return "Not";
         case ELexType::Assign:     return "Assign";
         case ELexType::Ao:         return "Ao";
+        case ELexType::Mul:        return "Mul";
         case ELexType::Rel:        return "Rel";
         case ELexType::Semicolon:  return "Semicolon";
         case ELexType::Comma:      return "Comma";
