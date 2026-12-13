@@ -37,7 +37,16 @@ int main() {
 #endif
 
     const std::string code =
-        "if a <= 3.14 and not (b <> 0) then a := a * 2.5 / 2 else a := 0;";
+        "var a, b;\n"
+        "begin\n"
+        "  read(a);\n"
+        "  read(b);\n"
+        "  if (a <= 3.14) and not (b <> 0) then\n"
+        "    a := -a + b * 2.5 / 2\n"
+        "  else\n"
+        "    a := 0;\n"
+        "  write(a);\n"
+        "end.\n";
 
     std::cout << "\n--- ИСХОДНЫЙ КОД ---\n" << code << "\n";
 
@@ -47,20 +56,6 @@ int main() {
         printErrorWithLine(code, lexer.getErrorPos(), "Лексическая ошибка: " + lexer.getErrorMsg());
         return 1;
     }
-
-    std::cout << "\n--- ТОКЕНЫ ---\n";
-    for (const Token& token : lexer.getTokens()) {
-        std::cout << tokenTypeToString(token.type)
-                  << " | raw=\"" << token.raw
-                  << "\" | pos=" << token.pos
-                  << " | index=" << token.index << "\n";
-    }
-    std::cout << "\n--- КОНСТАНТЫ ---\n";
-    for (int i = 0; i < static_cast<int>(lexer.getConstTable().size()); ++i) {
-        std::cout << i << ": " << lexer.getConstTable()[i].toString()
-                  << " (" << (lexer.getConstTable()[i].isDouble() ? "double" : "int") << ")\n";
-    }
-    return 0;
 
     // 2. Синтаксический анализ + генерация ПОЛИЗа
     Poliz poliz;

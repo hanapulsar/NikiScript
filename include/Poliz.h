@@ -1,5 +1,6 @@
 #pragma once
 #include "HashTable.h"
+#include "Value.h"
 #include <vector>
 #include <string>
 
@@ -11,7 +12,11 @@ enum class EEntryType {
 };
 
 enum class ECmd {
-    JMP, JZ, SET, ADD, SUB, CMPE, CMPL, CMPG, INP, OUT
+    JMP, JZ, SET,
+    ADD, SUB, MUL, DIV, NEG,
+    AND, OR, NOT,
+    CMPE, CMPNE, CMPL, CMPLE, CMPG, CMPGE,
+    INP, OUT
 };
 
 struct PostfixEntry {

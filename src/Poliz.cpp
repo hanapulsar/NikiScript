@@ -33,9 +33,18 @@ const char* Poliz::cmdToString(ECmd cmd) {
         case ECmd::SET:  return "SET";
         case ECmd::ADD:  return "ADD";
         case ECmd::SUB:  return "SUB";
+        case ECmd::MUL:  return "MUL";
+        case ECmd::DIV:  return "DIV";
+        case ECmd::NEG:  return "NEG";
+        case ECmd::AND:  return "AND";
+        case ECmd::OR:   return "OR";
+        case ECmd::NOT:  return "NOT";
         case ECmd::CMPE: return "CMPE";
+        case ECmd::CMPNE: return "CMPNE";
         case ECmd::CMPL: return "CMPL";
+        case ECmd::CMPLE: return "CMPLE";
         case ECmd::CMPG: return "CMPG";
+        case ECmd::CMPGE: return "CMPGE";
         case ECmd::INP:  return "INP";
         case ECmd::OUT:  return "OUT";
     }

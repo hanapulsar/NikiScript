@@ -24,9 +24,14 @@ private:
     bool VarList();
     bool StmtList();
     bool Statement();
-    bool Condition();
+    bool Expr();
+    bool OrExpr();
+    bool AndExpr();
+    bool NotExpr();
+    bool RelExpr();
     bool ArithExpr();
-    bool Operand();
+    bool Term();
+    bool Factor();
 
 public:
     Parser(const std::vector<Token>& toks,
