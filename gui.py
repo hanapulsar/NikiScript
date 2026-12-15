@@ -2,7 +2,7 @@ import json
 import os
 import subprocess
 import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, messagebox, simpledialog, ttk
 
 
 class Backend:
@@ -90,6 +90,8 @@ class App(tk.Tk):
         self.bind("<Control-o>", lambda e: self.open_file())
         self.bind("<Control-s>", lambda e: self.save_file())
         self.bind("<F5>", lambda e: self.compile_code())
+        self.bind("<F9>", lambda e: self.run_code())
+        self.bind("<F10>", lambda e: self.step_code())
         self.protocol("WM_DELETE_WINDOW", self.on_close)
 
     def init_ui(self):
@@ -100,8 +102,13 @@ class App(tk.Tk):
         ttk.Button(top, text="Открыть", command=self.open_file).pack(side=tk.LEFT, padx=2)
         ttk.Button(top, text="Сохранить", command=self.save_file).pack(side=tk.LEFT, padx=2)
         ttk.Button(top, text="Сохранить как...", command=self.save_as).pack(side=tk.LEFT, padx=2)
+
         ttk.Separator(top, orient=tk.VERTICAL).pack(side=tk.LEFT, fill=tk.Y, padx=8)
+
         ttk.Button(top, text="Скомпилировать (F5)", command=self.compile_code).pack(side=tk.LEFT, padx=2)
+        ttk.Button(top, text="Запуск (F9)", command=self.run_code).pack(side=tk.LEFT, padx=2)
+        ttk.Button(top, text="Шаг (F10)", command=self.step_code).pack(side=tk.LEFT, padx=2)
+        ttk.Button(top, text="Сброс", command=self.reset_code).pack(side=tk.LEFT, padx=2)
 
         self.status_lbl = tk.StringVar(value="Статус: Не скомпилировано")
         ttk.Label(top, textvariable=self.status_lbl, font=("Segoe UI", 9, "bold")).pack(side=tk.RIGHT, padx=6)
@@ -137,7 +144,6 @@ class App(tk.Tk):
         self.editor.bind("<ButtonRelease-1>", lambda e: self.update_lines())
         self.editor.bind("<MouseWheel>", lambda e: self.after(1, self.update_lines))
 
-        # консоль
         con_box = ttk.LabelFrame(left, text="Вывод и ошибки", padding=4)
         left.add(con_box, height=180)
 
@@ -154,6 +160,60 @@ class App(tk.Tk):
         self.console.tag_configure("err", foreground="#ff6b6b")
         self.console.tag_configure("ok", foreground="#7bed9f")
         self.console.tag_configure("info", foreground="#70a1ff")
+
+        # средняя панель - ПОЛИЗ
+        poliz_box = ttk.LabelFrame(self.main_pane, text="ПОЛИЗ", padding=4)
+        self.main_pane.add(poliz_box, width=320)
+
+        p_scroll = ttk.Scrollbar(poliz_box, orient=tk.VERTICAL)
+        p_scroll.pack(side=tk.RIGHT, fill=tk.Y)
+
+        self.poliz_table = ttk.Treeview(
+            poliz_box, columns=("ptr", "idx", "item"),
+            show="headings", selectmode="browse", yscrollcommand=p_scroll.set
+        )
+        self.poliz_table.heading("ptr", text="")
+        self.poliz_table.heading("idx", text="№")
+        self.poliz_table.heading("item", text="Элемент")
+        self.poliz_table.column("ptr", width=28, anchor=tk.CENTER, stretch=False)
+        self.poliz_table.column("idx", width=42, anchor=tk.E, stretch=False)
+        self.poliz_table.column("item", width=200, anchor=tk.W)
+        self.poliz_table.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        p_scroll.config(command=self.poliz_table.yview)
+        self.poliz_table.tag_configure("cur", background="#ffe082")
+
+        # правая панель - стек и переменные
+        right = tk.PanedWindow(self.main_pane, orient=tk.VERTICAL, sashwidth=5, bg="#d0d0d0")
+        self.main_pane.add(right, width=340)
+
+        st_box = ttk.LabelFrame(right, text="Стек (вершина сверху)", padding=4)
+        right.add(st_box, height=280)
+
+        st_scroll = ttk.Scrollbar(st_box, orient=tk.VERTICAL)
+        st_scroll.pack(side=tk.RIGHT, fill=tk.Y)
+
+        self.stack_box = tk.Listbox(st_box, font=("Consolas", 10), yscrollcommand=st_scroll.set)
+        self.stack_box.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        st_scroll.config(command=self.stack_box.yview)
+
+        v_box = ttk.LabelFrame(right, text="Таблица переменных", padding=4)
+        right.add(v_box, height=340)
+
+        v_scroll = ttk.Scrollbar(v_box, orient=tk.VERTICAL)
+        v_scroll.pack(side=tk.RIGHT, fill=tk.Y)
+
+        self.vars_table = ttk.Treeview(
+            v_box, columns=("id", "name", "value"),
+            show="headings", yscrollcommand=v_scroll.set
+        )
+        self.vars_table.heading("id", text="ID")
+        self.vars_table.heading("name", text="Имя")
+        self.vars_table.heading("value", text="Значение")
+        self.vars_table.column("id", width=40, anchor=tk.CENTER, stretch=False)
+        self.vars_table.column("name", width=130, anchor=tk.W)
+        self.vars_table.column("value", width=130, anchor=tk.W)
+        self.vars_table.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        v_scroll.config(command=self.vars_table.yview)
 
     def on_editor_scroll(self, *args):
         self.line_nums.yview_moveto(args[0])
@@ -250,6 +310,40 @@ class App(tk.Tk):
         self.console.see(tk.END)
         self.console.config(state=tk.DISABLED)
 
+    def draw_poliz(self, cur_pos):
+        self.poliz_table.delete(*self.poliz_table.get_children())
+        for i, item in enumerate(self.poliz):
+            is_cur = (i == cur_pos)
+            ptr = "->" if is_cur else ""
+            tags = ("cur",) if is_cur else ()
+            self.poliz_table.insert("", tk.END, iid=str(i), values=(ptr, i, item), tags=tags)
+        if 0 <= cur_pos < len(self.poliz):
+            self.poliz_table.see(str(cur_pos))
+
+    def update_ui(self, res):
+        st = res.get("status", "")
+        self.status_lbl.set("Статус: " + st)
+        self.draw_poliz(res.get("pos", 0))
+
+        # переворачиваем стек
+        self.stack_box.delete(0, tk.END)
+        for i, val in enumerate(reversed(res.get("stack", []))):
+            prefix = "TOP -> " if i == 0 else "       "
+            self.stack_box.insert(tk.END, prefix + val)
+
+        self.vars_table.delete(*self.vars_table.get_children())
+        for v in res.get("vars", []):
+            self.vars_table.insert("", tk.END, values=(v["id"], v["name"], v["value"]))
+
+        self.clear_console()
+        for out in res.get("outputs", []):
+            self.log("[Вывод] " + out, "ok")
+
+        if res.get("error"):
+            self.log("Ошибка выполнения: " + res["error"], "err")
+        elif st == "Finished":
+            self.log("Выполнение программы завершено.", "info")
+
     def compile_code(self):
         self.editor.tag_remove("err_line", "1.0", tk.END)
         code = self.editor.get("1.0", "end-1c")
@@ -265,6 +359,7 @@ class App(tk.Tk):
         if not res.get("ok"):
             self.compiled = False
             self.poliz = []
+            self.draw_poliz(-1)
             line = res.get("line", 1)
             col = res.get("col", 1)
             kind = "Лексическая ошибка" if res.get("stage") == "lexer" else "Ошибка"
@@ -276,9 +371,54 @@ class App(tk.Tk):
 
         self.compiled = True
         self.poliz = res.get("poliz", [])
-        self.status_lbl.set("Статус: " + res.get("status", "Ready"))
+        self.update_ui(res)
         self.log("Компиляция прошла успешно!", "info")
         return True
+
+    def ask_input_loop(self, res, keep_running):
+        while res.get("status") == "WaitingInput":
+            name = res.get("pendingVar", "")
+            val = simpledialog.askstring("Ввод", f"Введите значение для '{name}':", parent=self)
+            if val is None:
+                self.log("Ввод отменён.", "info")
+                return
+            res = self.backend.send_input(val.strip())
+            self.update_ui(res)
+            if not res.get("ok"):
+                return
+            if keep_running and res.get("status") == "Running":
+                res = self.backend.run()
+                self.update_ui(res)
+
+    def step_code(self):
+        if not self.compiled and not self.compile_code():
+            return
+        try:
+            res = self.backend.step()
+            self.update_ui(res)
+            self.ask_input_loop(res, False)
+        except Exception as e:
+            messagebox.showerror("Ошибка", str(e))
+
+    def run_code(self):
+        if not self.compiled and not self.compile_code():
+            return
+        try:
+            res = self.backend.run()
+            self.update_ui(res)
+            self.ask_input_loop(res, True)
+        except Exception as e:
+            messagebox.showerror("Ошибка", str(e))
+
+    def reset_code(self):
+        if not self.compiled:
+            return
+        try:
+            res = self.backend.reset()
+            self.update_ui(res)
+            self.log("Состояние сброшено.", "info")
+        except Exception as e:
+            messagebox.showerror("Ошибка", str(e))
 
     def on_close(self):
         self.backend.close()
