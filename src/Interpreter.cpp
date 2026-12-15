@@ -86,17 +86,35 @@ void Interpreter::provideInput(const std::string& inputStr) {
     if (pendingInputVar < 0) return;
 
     VarEntry& var = varTable.getByIndex(pendingInputVar);
+
+    // Пробуем распознать целое число целиком
     try {
-        if (inputStr.find('.') != std::string::npos) {
-            var.value = Value(std::stod(inputStr));
-        } else {
-            var.value = Value(std::stoi(inputStr));
+        size_t idx = 0;
+        int iv = std::stoi(inputStr, &idx);
+        if (idx == inputStr.size()) {
+            var.value = Value(iv);
+            var.initialized = true;
+            pendingInputVar = -1;
+            return;
         }
-        var.initialized = true;
-        pendingInputVar = -1;
-    } catch (...) {
-        throw std::runtime_error("Некорректный формат числа при вводе: " + inputStr);
-    }
+    } catch (...) {}
+
+    // Пробуем распознать вещественное число целиком
+    try {
+        size_t idx = 0;
+        double dv = std::stod(inputStr, &idx);
+        if (idx == inputStr.size()) {
+            var.value = Value(dv);
+            var.initialized = true;
+            pendingInputVar = -1;
+            return;
+        }
+    } catch (...) {}
+
+    // Иначе считаем ввод строкой (без строгой типизации)
+    var.value = Value(inputStr);
+    var.initialized = true;
+    pendingInputVar = -1;
 }
 
 Interpreter::EStatus Interpreter::step() {

@@ -46,6 +46,7 @@ int main(int argc, char* argv[]) {
     const std::string code =
         "var a, b;\n"
         "begin\n"
+        "  write('Привет!');\n"
         "  read(a);\n"
         "  read(b);\n"
         "  if (a <= 3.14) and not (b <> 0) then\n"

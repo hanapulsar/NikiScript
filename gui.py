@@ -241,6 +241,7 @@ class App(tk.Tk):
         code = (
             "var a, b, c;\n"
             "begin\n"
+            "  write('Привет!');\n"
             "  read(a);\n"
             "  read(b);\n"
             "  if (a <= 3.14) and not (b <> 0) then\n"

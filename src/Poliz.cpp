@@ -67,9 +67,12 @@ void Poliz::print(const IdentifierHashTable& varTable,
             case EEntryType::Var:
                 std::cout << varTable.getByIndex(e.index).name << " (var)";
                 break;
-            case EEntryType::Const:
-                std::cout << constTable.at(e.index).toString();
+            case EEntryType::Const: {
+                const Value& val = constTable.at(e.index);
+                std::string str = val.isString() ? ("'" + val.toString() + "'") : val.toString();
+                std::cout << str;
                 break;
+            }
             case EEntryType::CmdPtr:
                 std::cout << "@" << e.index;
                 break;

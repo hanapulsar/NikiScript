@@ -42,8 +42,11 @@ std::string DebugBackend::formatPolizEntry(const PostfixEntry& e) const {
             return Poliz::cmdToString(static_cast<ECmd>(e.index));
         case EEntryType::Var:
             return lexer.getVarTable().getByIndex(e.index).name + " (var)";
-        case EEntryType::Const:
-            return lexer.getConstTable().at(e.index).toString();
+        case EEntryType::Const: {
+            const Value& val = lexer.getConstTable().at(e.index);
+            std::string str = val.isString() ? ("'" + val.toString() + "'") : val.toString();
+            return str;
+        }
         case EEntryType::CmdPtr:
             return "@" + std::to_string(e.index);
     }

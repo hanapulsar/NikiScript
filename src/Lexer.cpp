@@ -121,6 +121,7 @@ bool Lexer::analyze(const std::string& input) {
     std::string buf = "";
     size_t startPos = 0;
     size_t i = 0;
+    char quoteChar = '\'';
 
     while (state != EState::E && state != EState::F) {
         char c = (i < input.size()) ? input[i] : '\0';
@@ -154,6 +155,12 @@ bool Lexer::analyze(const std::string& input) {
                     buf = c;
                     startPos = i;
                     state = EState::Agreater;
+                    i++;
+                } else if (c == '\'' || c == '\"') {
+                    quoteChar = c;
+                    buf.clear();
+                    startPos = i;
+                    state = EState::Astr;
                     i++;
                 } else if (isSpecChar(c)) {
                     if (!addSpecToken(c, static_cast<int>(i))) {
@@ -276,6 +283,23 @@ bool Lexer::analyze(const std::string& input) {
                     tokens.push_back({ELexType::Rel, 19, static_cast<int>(startPos), ">"});
                     buf.clear();
                     state = EState::S;
+                }
+                break;
+            
+            case EState::Astr:
+                if (c == '\0' || c == '\n') {
+                    errorMsg = "Незакрытая строковая константа";
+                    errorPos = static_cast<int>(startPos);
+                    state = EState::E;
+                } else if (c == quoteChar) {
+                    int constIdx = addConst(Value(buf));
+                    tokens.push_back({ELexType::Const, constIdx, static_cast<int>(startPos), quoteChar + buf + quoteChar});
+                    buf.clear();
+                    state = EState::S;
+                    i++;
+                } else {
+                    buf += c;
+                    i++;
                 }
                 break;
 
