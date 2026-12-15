@@ -2,6 +2,7 @@
 #include "Poliz.h"
 #include "Parser.h"
 #include "Interpreter.h"
+#include "DebugBackend.h"
 
 #include <iostream>
 #include <fstream>
@@ -30,11 +31,17 @@ bool loadFile(const std::string& path, std::string& outText) {
     return true;
 }
 
-int main() {
+int main(int argc, char* argv[]) {
 #ifdef _WIN32
     SetConsoleOutputCP(CP_UTF8);
     SetConsoleCP(CP_UTF8);
 #endif
+
+    if (argc > 1 && std::string(argv[1]) == "--backend") {
+        DebugBackend backend;
+        backend.loop();
+        return 0;
+    }
 
     const std::string code =
         "var a, b;\n"
@@ -98,4 +105,4 @@ int main() {
     return 0;
 }
 
-// g++ -std=c++17 -Wall -Wextra -Iinclude src/HashTable.cpp src/Lexer.cpp src/Poliz.cpp src/Parser.cpp src/Interpreter.cpp src/main.cpp -o interp.exe
+// g++ -std=c++17 -Wall -Wextra -Iinclude src/HashTable.cpp src/Lexer.cpp src/Poliz.cpp src/Parser.cpp src/Interpreter.cpp src/DebugBackend.cpp src/main.cpp -o interp.exe
