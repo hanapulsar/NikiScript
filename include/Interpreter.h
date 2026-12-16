@@ -8,7 +8,7 @@
 class Interpreter {
 public:
     struct StackItem {
-        enum class Kind { VarRef, Val } kind;
+        enum class Kind { VarRef, LocalVarRef, Val } kind = Kind::Val;
         Value val;
         int varRef = -1;
     };
@@ -20,14 +20,22 @@ public:
     };
 
 private:
+    struct CallFrame {
+        int returnAddr = 0;
+        std::vector<Value> locals;
+        std::vector<bool> initialized;
+    };
+
     const Poliz& poliz;
     IdentifierHashTable& varTable;
     const std::vector<Value>& constTable;
 
     std::vector<StackItem> stack;
+    std::vector<CallFrame> callStack;
     std::vector<std::string> outputs;
     int pos = 0;
     int pendingInputVar = -1;
+    bool pendingInputIsLocal = false;
 
     Value popVal();
     void pushVal(const Value& val);

@@ -15,6 +15,8 @@ private:
     size_t pos = 0;
     std::string errorMsg;
     int errorPos = -1;
+    bool inFunction = false;
+    std::unordered_map<std::string, int> localVars;
 
     struct PendingGoto {
         std::string label;
@@ -34,6 +36,9 @@ private:
 
     bool Program();
     bool VarList();
+    bool FuncDecl();
+    bool FuncCall();
+    bool emitVarRef(const std::string& name);
     bool StmtList();
     bool Statement();
     bool CaseStatement();

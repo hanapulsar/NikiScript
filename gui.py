@@ -328,21 +328,19 @@ class App(tk.Tk):
 
     def load_sample(self):
         code = (
-            "var choice;\n"
+            "var res;\n"
+            "\n"
+            "function fact(n);\n"
             "begin\n"
-            "  again: read(choice);\n"
-            "  case choice of\n"
-            "    1: write('Выбрано 1');\n"
-            "    2: begin\n"
-            "         write('Выбрано 2 — выход');\n"
-            "         goto finish;\n"
-            "       end;\n"
-            "    else begin\n"
-            "      write('Неверно, повторите');\n"
-            "      goto again;\n"
-            "    end;\n"
-            "  end;\n"
-            "  finish: write('Конец');\n"
+            "  if n <= 1 then\n"
+            "    return 1\n"
+            "  else\n"
+            "    return n * fact(n - 1);\n"
+            "end;"
+            "\n"
+            "begin\n"
+            "  res := fact(5);\n"
+            "  write('5! = ' + res);\n"
             "end.\n"
         )
         self.editor.insert("1.0", code)

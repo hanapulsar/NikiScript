@@ -18,6 +18,8 @@ enum class ELexType {
     And,        // and
     Or,         // or
     Not,        // not
+    Function,   // function
+    Return,     // return
     Assign,     // :=
     Ao,         // + -
     Mul,        // * /
@@ -58,6 +60,8 @@ inline const char* tokenTypeToString(ELexType type) {
         case ELexType::And:        return "And";
         case ELexType::Or:         return "Or";
         case ELexType::Not:        return "Not";
+        case ELexType::Function:   return "Function";
+        case ELexType::Return:     return "Return";
         case ELexType::Assign:     return "Assign";
         case ELexType::Ao:         return "Ao";
         case ELexType::Mul:        return "Mul";

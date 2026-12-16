@@ -14,36 +14,36 @@ const Token* Parser::current() const {
 }
 
 const Token* Parser::peek(int offset) const {
-	if (pos + offset < tokens.size()) {
-		return &tokens[pos + offset];
-	}
-	return nullptr;
+    if (pos + offset < tokens.size()) {
+        return &tokens[pos + offset];
+    }
+    return nullptr;
 }
 
 bool Parser::check(ELexType type) const {
-	const Token* tok = current();
-	return tok != nullptr && tok->type == type;
+    const Token* tok = current();
+    return tok != nullptr && tok->type == type;
 }
 
 void Parser::next() {
-	if (pos < tokens.size()) {
-		pos++;
-	}
+    if (pos < tokens.size()) {
+        pos++;
+    }
 }
 
 void Parser::setError(const std::string& msg) {
-	if (errorPos != -1) return;
+    if (errorPos != -1) return;
 
-	errorMsg = msg;
-	const Token* tok = current();
+    errorMsg = msg;
+    const Token* tok = current();
 
-	if (tok != nullptr) {
-		errorPos = static_cast<int>(tok->pos);
-	} else if (!tokens.empty()) {
-		errorPos = static_cast<int>(tokens.back().pos + tokens.back().raw.size());
-	} else {
-		errorPos = 0;
-	}
+    if (tok != nullptr) {
+        errorPos = static_cast<int>(tok->pos);
+    } else if (!tokens.empty()) {
+        errorPos = static_cast<int>(tokens.back().pos + tokens.back().raw.size());
+    } else {
+        errorPos = 0;
+    }
 }
 
 void Parser::syncLine() {
@@ -52,479 +52,699 @@ void Parser::syncLine() {
     }
 }
 
+bool Parser::emitVarRef(const std::string& name) {
+    if (inFunction && localVars.count(name)) {
+        poliz.writeLocalVar(localVars[name]);
+        return true;
+    }
+    int idx = varTable.find(name);
+    if (idx == -1 || !varTable.getByIndex(idx).declared) {
+        setError("Semantic error: Use of undeclared variable '" + name + "'");
+        return false;
+    }
+    poliz.writeVar(idx);
+    return true;
+}
+
 // start
 
 bool Parser::parse() {
-	poliz.clear();
-	pos = 0;
-	errorPos = -1;
-	errorMsg.clear();
-	labels.clear();
-	pendingGotos.clear();
+    poliz.clear();
+    pos = 0;
+    errorPos = -1;
+    errorMsg.clear();
+    labels.clear();
+    pendingGotos.clear();
+    localVars.clear();
+    inFunction = false;
 
-	if (!Program()) return false;
+    if (!Program()) return false;
 
-	for (const auto& g : pendingGotos) {
-		auto it = labels.find(g.label);
-		if (it == labels.end()) {
-			errorPos = g.pos;
-			errorMsg = "Semantic error: Undefined label '" + g.label + "'";
-			return false;
-		}
-		poliz.setCmdPtr(g.polizPtrIndex, it->second);
-	}
+    for (const auto& g : pendingGotos) {
+        auto it = labels.find(g.label);
+        if (it == labels.end()) {
+            errorPos = g.pos;
+            errorMsg = "Semantic error: Undefined label '" + g.label + "'";
+            return false;
+        }
+        poliz.setCmdPtr(g.polizPtrIndex, it->second);
+    }
 
-	// leftover tokens
-	if (current() != nullptr) {
-		setError("Syntax error: Unexpected tokens after program end");
-		return false;
-	}
+    // leftover tokens
+    if (current() != nullptr) {
+        setError("Syntax error: Unexpected tokens after program end");
+        return false;
+    }
 
-	return true;
+    return true;
 }
 
 // Rules
 
-// <Program> -> [ var <VarList> ; ] begin <StmtList> end .
+// <Program> -> { var <VarList> ; | <FuncDecl> } begin <StmtList> end .
 bool Parser::Program() {
-	if (check(ELexType::VarKey)) {
-		next(); // съели var
-		if (!VarList()) return false;
+    int mainJump = -1;
 
-		if (check(ELexType::Semicolon)) {
-			next();
-		} else {
-			setError("Syntax error: Expected ';' after variable declarations");
-			return false;
-		}
-	}
+    while (check(ELexType::VarKey) || check(ELexType::Function)) {
+        if (check(ELexType::VarKey)) {
+            next();
+            if (!VarList()) return false;
+            if (!check(ELexType::Semicolon)) {
+                setError("Syntax error: Expected ';' after variable declarations");
+                return false;
+            }
+            next();
+        } else {
+            if (mainJump == -1) {
+                mainJump = poliz.writeCmdPtr(-1);
+                poliz.writeCmd(ECmd::JMP);
+            }
+            if (!FuncDecl()) return false;
+        }
+    }
 
-	if (check(ELexType::Begin)) {
-		next();
-	} else {
-		setError("Syntax error: Expected 'begin'");
-		return false;
-	}
+    if (mainJump != -1) {
+        poliz.setCmdPtr(mainJump, poliz.size());
+    }
 
-	if (!StmtList()) return false;
+    if (check(ELexType::Begin)) {
+        next();
+    } else {
+        setError("Syntax error: Expected 'begin'");
+        return false;
+    }
 
-	if (check(ELexType::End)) {
-		next();
-	} else {
-		setError("Syntax error: Expected 'end'");
-		return false;
-	}
+    if (!StmtList()) return false;
 
-	if (check(ELexType::Dot)) {
-		next();
-	} else {
-		setError("Syntax error: Expected '.' at the end of program");
-		return false;
-	}
+    if (check(ELexType::End)) {
+        next();
+    } else {
+        setError("Syntax error: Expected 'end'");
+        return false;
+    }
 
-	return true;
+    if (check(ELexType::Dot)) {
+        next();
+    } else {
+        setError("Syntax error: Expected '.' at the end of program");
+        return false;
+    }
+
+    return true;
 }
 
 // <VarList> -> var { , var }
 bool Parser::VarList() {
-	if (!check(ELexType::Var)) {
-		setError("Syntax error: Expected identifier in var list");
-		return false;
-	}
+    if (!check(ELexType::Var)) {
+        setError("Syntax error: Expected identifier in var list");
+        return false;
+    }
 
-	// Семантика: Проверка на повторное объявление
-	int idx = varTable.find(current()->raw);
-	if (idx != -1 && varTable.getByIndex(idx).declared) {
-		setError("Semantic error: Duplicate variable declaration '" + current()->raw + "'");
-		return false;
-	}
-	varTable.getByIndex(idx).declared = true;
-	next();
+    auto declareOne = [&](const std::string& name) -> bool {
+        if (inFunction) {
+            if (localVars.count(name)) {
+                setError("Semantic error: Duplicate local variable '" + name + "'");
+                return false;
+            }
+            int slot = static_cast<int>(localVars.size());
+            localVars[name] = slot;
+            return true;
+        }
+        int idx = varTable.find(name);
+        if (idx != -1 && varTable.getByIndex(idx).declared) {
+            setError("Semantic error: Duplicate variable declaration '" + name + "'");
+            return false;
+        }
+        varTable.getByIndex(idx).declared = true;
+        return true;
+    };
 
-	while (check(ELexType::Comma)) {
-		next(); // съели ','
-		if (!check(ELexType::Var)) {
-			setError("Syntax error: Expected identifier after ','");
-			return false;
-		}
+    if (!declareOne(current()->raw)) return false;
+    next();
 
-		idx = varTable.find(current()->raw);
-		if (idx != -1 && varTable.getByIndex(idx).declared) {
-			setError("Semantic error: Duplicate variable declaration '" + current()->raw + "'");
-			return false;
-		}
-		varTable.getByIndex(idx).declared = true;
-		next();
-	}
+    while (check(ELexType::Comma)) {
+        next(); // съели ','
+        if (!check(ELexType::Var)) {
+            setError("Syntax error: Expected identifier after ','");
+            return false;
+        }
+        if (!declareOne(current()->raw)) return false;
+        next();
+    }
 
-	return true;
+    return true;
+}
+
+bool Parser::FuncDecl() {
+    syncLine();
+    next(); // 'function'
+
+    if (!check(ELexType::Var)) {
+        setError("Syntax error: Expected function name");
+        return false;
+    }
+    std::string fnName = current()->raw;
+    if (poliz.findFunction(fnName) != -1) {
+        setError("Semantic error: Duplicate function '" + fnName + "'");
+        return false;
+    }
+    int globalIdx = varTable.find(fnName);
+    if (globalIdx != -1 && varTable.getByIndex(globalIdx).declared) {
+        setError("Semantic error: Function name '" + fnName + "' conflicts with global variable");
+        return false;
+    }
+    next();
+
+    if (!check(ELexType::OpenParen)) {
+        setError("Syntax error: Expected '(' after function name");
+        return false;
+    }
+    next();
+
+    localVars.clear();
+    inFunction = true;
+
+    // Параметры функции
+    if (check(ELexType::Var)) {
+        localVars[current()->raw] = 0;
+        next();
+        while (check(ELexType::Comma)) {
+            next();
+            if (!check(ELexType::Var)) {
+                setError("Syntax error: Expected parameter name after ','");
+                inFunction = false;
+                return false;
+            }
+            if (localVars.count(current()->raw)) {
+                setError("Semantic error: Duplicate parameter '" + current()->raw + "'");
+                inFunction = false;
+                return false;
+            }
+            int slot = static_cast<int>(localVars.size());
+            localVars[current()->raw] = slot;
+            next();
+        }
+    }
+    int paramCount = static_cast<int>(localVars.size());
+
+    if (!check(ELexType::CloseParen)) {
+        setError("Syntax error: Expected ')' after parameters");
+        inFunction = false;
+        return false;
+    }
+    next();
+
+    if (!check(ELexType::Semicolon)) {
+        setError("Syntax error: Expected ';' after function header");
+        inFunction = false;
+        return false;
+    }
+    next();
+
+    // Необязательные локальные переменные: var x, y;
+    if (check(ELexType::VarKey)) {
+        next();
+        if (!VarList()) { inFunction = false; return false; }
+        if (!check(ELexType::Semicolon)) {
+            setError("Syntax error: Expected ';' after local var");
+            inFunction = false;
+            return false;
+        }
+        next();
+    }
+
+    int localCount = static_cast<int>(localVars.size());
+    int startAddr = poliz.size();
+
+    // поддержка рекурсии
+    poliz.addFunction({fnName, startAddr, paramCount, localCount});
+
+    // Изолируем метки goto внутри функции
+    auto savedLabels = std::move(labels);
+    auto savedGotos = std::move(pendingGotos);
+    labels.clear();
+    pendingGotos.clear();
+
+    if (!check(ELexType::Begin)) {
+        setError("Syntax error: Expected 'begin' in function body");
+        inFunction = false;
+        return false;
+    }
+    next();
+
+    if (!StmtList()) { inFunction = false; return false; }
+
+    if (!check(ELexType::End)) {
+        setError("Syntax error: Expected 'end' after function body");
+        inFunction = false;
+        return false;
+    }
+    next();
+
+    if (!check(ELexType::Semicolon)) {
+        setError("Syntax error: Expected ';' after function 'end'");
+        inFunction = false;
+        return false;
+    }
+    next();
+
+    // Проверяем goto внутри функции
+    for (const auto& g : pendingGotos) {
+        auto it = labels.find(g.label);
+        if (it == labels.end()) {
+            errorPos = g.pos;
+            errorMsg = "Semantic error: Undefined label '" + g.label + "' in function '" + fnName + "'";
+            inFunction = false;
+            return false;
+        }
+        poliz.setCmdPtr(g.polizPtrIndex, it->second);
+    }
+
+    labels = std::move(savedLabels);
+    pendingGotos = std::move(savedGotos);
+
+    poliz.writeCmd(ECmd::RET_VOID);
+    localVars.clear();
+    inFunction = false;
+    return true;
+}
+
+bool Parser::FuncCall() {
+    syncLine();
+    std::string fnName = current()->raw;
+    int funcIdx = poliz.findFunction(fnName);
+    if (funcIdx == -1) {
+        setError("Semantic error: Undefined function '" + fnName + "'");
+        return false;
+    }
+    const FuncInfo& fn = poliz.getFunction(funcIdx);
+    next(); // имя
+    next(); // '('
+
+    int argCount = 0;
+    if (!check(ELexType::CloseParen)) {
+        if (!Expr()) return false;
+        argCount++;
+        while (check(ELexType::Comma)) {
+            next();
+            if (!Expr()) return false;
+            argCount++;
+        }
+    }
+
+    if (!check(ELexType::CloseParen)) {
+        setError("Syntax error: Expected ')' in function call");
+        return false;
+    }
+    next();
+
+    if (argCount != fn.paramCount) {
+        setError("Semantic error: Function '" + fnName + "' expects " +
+                 std::to_string(fn.paramCount) + " args, got " + std::to_string(argCount));
+        return false;
+    }
+
+    poliz.writeFuncRef(funcIdx);
+    poliz.writeCmd(ECmd::CALL);
+    return true;
 }
 
 // <StmtList> -> <Statement> { ; <Statement> } [ ; ]
 bool Parser::StmtList() {
-	if (!Statement()) return false;
+    if (!Statement()) return false;
 
-	while (check(ELexType::Semicolon)) {
-		next();
+    while (check(ELexType::Semicolon)) {
+        next();
 		// Разрешаем опциональную точку с запятой перед 'end'
-		if (check(ELexType::End)) {
-			break;
-		}
-		if (!Statement()) return false;
-	}
+        if (check(ELexType::End)) {
+            break;
+        }
+        if (!Statement()) return false;
+    }
 
-	return true;
+    return true;
 }
 
-// <Statement> -> assignment | while | if | block | read | write
+// <Statement> -> assignment | call | label | return | goto | case | while | if | block | read | write
 bool Parser::Statement() {
-	syncLine();
-	const Token* statementToken = current();
-	if (statementToken == nullptr) {
-		setError("Syntax error: Unexpected end of file inside statement list");
-		return false;
-	}
-	const int stmtLine = statementToken->line;
+    syncLine();
+    const Token* statementToken = current();
+    if (statementToken == nullptr) {
+        setError("Syntax error: Unexpected end of file inside statement list");
+        return false;
+    }
+    const int stmtLine = statementToken->line;
 
-	// 1. Присваивание: var := <Expr> (или метка : )
-	if (check(ELexType::Var)) {
-		if (peek(1) != nullptr && peek(1)->type == ELexType::Colon) {
-			std::string lbl = current()->raw;
-			if (labels.count(lbl)) {
-				setError("Semantic error: Duplicate label '" + lbl + "'");
-				return false;
-			}
-			labels[lbl] = poliz.size();
-			next();
-			next();
-			return Statement();
-		}
+    // 1. Идентификатор: метка (var :), вызов функции (var (...)) или присваивание (var := <Expr>)
+    if (check(ELexType::Var)) {
+        if (peek(1) != nullptr && peek(1)->type == ELexType::Colon) {
+            std::string lbl = current()->raw;
+            if (labels.count(lbl)) {
+                setError("Semantic error: Duplicate label '" + lbl + "'");
+                return false;
+            }
+            labels[lbl] = poliz.size();
+            next();
+            next();
+            return Statement();
+        }
 
-		int idx = varTable.find(current()->raw);
-		// Семантика: проверка объявления
-		if (idx == -1 || !varTable.getByIndex(idx).declared) {
-			setError("Semantic error: Use of undeclared variable '" + current()->raw + "'");
-			return false;
-		}
+        if (peek(1) != nullptr && peek(1)->type == ELexType::OpenParen) {
+            if (!FuncCall()) return false;
+            poliz.setCurrentLine(stmtLine);
+            poliz.writeCmd(ECmd::POP);
+            return true;
+        }
 
-		poliz.writeVar(idx);
-		next();
+        if (!emitVarRef(current()->raw)) return false;
+        next();
 
-		if (check(ELexType::Assign)) {
-			next();
-		} else {
-			setError("Syntax error: Expected ':='");
-			return false;
-		}
+        if (check(ELexType::Assign)) {
+            next();
+        } else {
+            setError("Syntax error: Expected ':='");
+            return false;
+        }
 
-		if (!Expr()) return false;
+        if (!Expr()) return false;
 
-		poliz.setCurrentLine(stmtLine);
-		poliz.writeCmd(ECmd::SET);
-		return true;
-	}
+        poliz.setCurrentLine(stmtLine);
+        poliz.writeCmd(ECmd::SET);
+        return true;
+    }
 
-	// 2. Переход: goto <label>
-	if (check(ELexType::Goto)) {
-	    next();
-	    if (!check(ELexType::Var)) {
-	        setError("Syntax error: Expected label name after 'goto'");
-	        return false;
-	    }
-	    int ptrIdx = poliz.writeCmdPtr(-1);
-	    poliz.writeCmd(ECmd::JMP);
-	    pendingGotos.push_back({current()->raw, ptrIdx, current()->pos});
-	    next();
-	    return true;
-	}
+    // 2. Возврат из функции: return [ <Expr> ]
+    if (check(ELexType::Return)) {
+        if (!inFunction) {
+            setError("Semantic error: 'return' is allowed only inside a function");
+            return false;
+        }
+        next();
+        if (!check(ELexType::Semicolon) && !check(ELexType::End) && !check(ELexType::Else)) {
+            if (!Expr()) return false;
+            poliz.setCurrentLine(stmtLine);
+            poliz.writeCmd(ECmd::RET);
+        } else {
+            poliz.setCurrentLine(stmtLine);
+            poliz.writeCmd(ECmd::RET_VOID);
+        }
+        return true;
+    }
 
-	// 3. Оператор выбора: case <Expr>
-	if (check(ELexType::Case)) {
-		return CaseStatement();
-	}
+    // 3. Переход: goto <label>
+    if (check(ELexType::Goto)) {
+        next();
+        if (!check(ELexType::Var)) {
+            setError("Syntax error: Expected label name after 'goto'");
+            return false;
+        }
+        int ptrIdx = poliz.writeCmdPtr(-1);
+        poliz.writeCmd(ECmd::JMP);
+        pendingGotos.push_back({current()->raw, ptrIdx, current()->pos});
+        next();
+        return true;
+    }
 
-	// 4. Цикл: while <Expr> do <Statement>
-	if (check(ELexType::While)) {
-		next();
-		int indFirst = poliz.size();
+    // 4. Оператор выбора: case <Expr>
+    if (check(ELexType::Case)) {
+        return CaseStatement();
+    }
 
-		if (!Expr()) return false;
+    // 5. Цикл: while <Expr> do <Statement>
+    if (check(ELexType::While)) {
+        next();
+        int indFirst = poliz.size();
 
-		if (check(ELexType::Do)) {
-			next();
-		} else {
-			setError("Syntax error: Expected 'do' after condition");
-			return false;
-		}
+        if (!Expr()) return false;
 
-		int indJmp = poliz.writeCmdPtr(-1);
-		poliz.writeCmd(ECmd::JZ);
+        if (check(ELexType::Do)) {
+            next();
+        } else {
+            setError("Syntax error: Expected 'do' after condition");
+            return false;
+        }
 
-		if (!Statement()) return false;
+        int indJmp = poliz.writeCmdPtr(-1);
+        poliz.writeCmd(ECmd::JZ);
 
-		poliz.setCurrentLine(stmtLine);
-		poliz.writeCmdPtr(indFirst);
-		int indLast = poliz.writeCmd(ECmd::JMP);
+        if (!Statement()) return false;
 
-		poliz.setCmdPtr(indJmp, indLast + 1);
-		return true;
-	}
+        poliz.setCurrentLine(stmtLine);
+        poliz.writeCmdPtr(indFirst);
+        int indLast = poliz.writeCmd(ECmd::JMP);
 
-	// 5. Условный оператор: if <Expr> then <Statement> [ else <Statement> ]
-	if (check(ELexType::If)) {
-		next();
-		if (!Expr()) return false;
+        poliz.setCmdPtr(indJmp, indLast + 1);
+        return true;
+    }
 
-		if (check(ELexType::Then)) {
-			next();
-		} else {
-			setError("Syntax error: Expected 'then' after condition");
-			return false;
-		}
+    // 6. Условный оператор: if <Expr> then <Statement> [ else <Statement> ]
+    if (check(ELexType::If)) {
+        next();
+        if (!Expr()) return false;
 
-		int elseJump = poliz.writeCmdPtr(-1);
-		poliz.writeCmd(ECmd::JZ);
-		if (!Statement()) return false;
+        if (check(ELexType::Then)) {
+            next();
+        } else {
+            setError("Syntax error: Expected 'then' after condition");
+            return false;
+        }
 
-		if (check(ELexType::Else)) {
-			int endJump = poliz.writeCmdPtr(-1);
-			poliz.writeCmd(ECmd::JMP);
-			poliz.setCmdPtr(elseJump, poliz.size());
-			next();
+        int elseJump = poliz.writeCmdPtr(-1);
+        poliz.writeCmd(ECmd::JZ);
+        if (!Statement()) return false;
 
-			if (!Statement()) return false;
-			poliz.setCmdPtr(endJump, poliz.size());
-		} else {
-			poliz.setCmdPtr(elseJump, poliz.size());
-		}
-		return true;
-	}
+        if (check(ELexType::Else)) {
+            int endJump = poliz.writeCmdPtr(-1);
+            poliz.writeCmd(ECmd::JMP);
+            poliz.setCmdPtr(elseJump, poliz.size());
+            next();
 
-	// 6. Блок: begin <StmtList> end
-	if (check(ELexType::Begin)) {
-		next();
-		if (!StmtList()) return false;
-		if (check(ELexType::End)) {
-			next();
-			return true;
-		} else {
-			setError("Syntax error: Expected 'end' to close block");
-			return false;
-		}
-	}
+            if (!Statement()) return false;
+            poliz.setCmdPtr(endJump, poliz.size());
+        } else {
+            poliz.setCmdPtr(elseJump, poliz.size());
+        }
+        return true;
+    }
 
-	// 7. Ввод: read ( var )
-	if (check(ELexType::Read)) {
-		next();
-		if (check(ELexType::OpenParen)) next(); else { setError("Expected '('"); return false; }
+    // 7. Блок: begin <StmtList> end
+    if (check(ELexType::Begin)) {
+        next();
+        if (!StmtList()) return false;
+        if (check(ELexType::End)) {
+            next();
+            return true;
+        } else {
+            setError("Syntax error: Expected 'end' to close block");
+            return false;
+        }
+    }
 
-		if (!check(ELexType::Var)) { setError("Expected variable inside read()"); return false; }
-		int idx = varTable.find(current()->raw);
-		if (idx == -1 || !varTable.getByIndex(idx).declared) {
-			setError("Semantic error: Undeclared variable '" + current()->raw + "'");
-			return false;
-		}
-		poliz.writeVar(idx);
-		next();
+    // 8. Ввод: read ( var )
+    if (check(ELexType::Read)) {
+        next();
+        if (check(ELexType::OpenParen)) next(); else { setError("Expected '('"); return false; }
 
-		if (check(ELexType::CloseParen)) next(); else { setError("Expected ')'"); return false; }
-		poliz.setCurrentLine(stmtLine);
-		poliz.writeCmd(ECmd::INP);
-		return true;
-	}
+        if (!check(ELexType::Var)) { setError("Expected variable inside read()"); return false; }
+        if (!emitVarRef(current()->raw)) return false;
+        next();
 
-	// 8. Вывод: write ( <Expr> )
-	if (check(ELexType::Write)) {
-		next();
-		if (check(ELexType::OpenParen)) next(); else { setError("Expected '('"); return false; }
+        if (check(ELexType::CloseParen)) next(); else { setError("Expected ')'"); return false; }
+        poliz.setCurrentLine(stmtLine);
+        poliz.writeCmd(ECmd::INP);
+        return true;
+    }
 
-		if (!Expr()) return false;
+    // 9. Вывод: write ( <Expr> )
+    if (check(ELexType::Write)) {
+        next();
+        if (check(ELexType::OpenParen)) next(); else { setError("Expected '('"); return false; }
 
-		if (check(ELexType::CloseParen)) next(); else { setError("Expected ')'"); return false; }
-		poliz.setCurrentLine(stmtLine);
-		poliz.writeCmd(ECmd::OUT);
-		return true;
-	}
+        if (!Expr()) return false;
 
-	setError("Syntax error: Unknown statement start");
-	return false;
+        if (check(ELexType::CloseParen)) next(); else { setError("Expected ')'"); return false; }
+        poliz.setCurrentLine(stmtLine);
+        poliz.writeCmd(ECmd::OUT);
+        return true;
+    }
+
+    setError("Syntax error: Unknown statement start");
+    return false;
 }
 
 bool Parser::CaseStatement() {
-	syncLine();
-	next();
-	if (!Expr()) return false;
+    syncLine();
+    next();
+    if (!Expr()) return false;
 
-	if (!check(ELexType::Of)) {
-		setError("Syntax error: Expected 'of' in case statement");
-		return false;
-	}
-	next();
+    if (!check(ELexType::Of)) {
+        setError("Syntax error: Expected 'of' in case statement");
+        return false;
+    }
+    next();
 
-	std::vector<int> endJumps;
-	int branchCount = 0;
+    std::vector<int> endJumps;
+    int branchCount = 0;
 
-	while (check(ELexType::Const) || (check(ELexType::Ao) && current()->raw == "-")) {
-		syncLine();
-		branchCount++;
-		poliz.writeCmd(ECmd::DUP);
+    while (check(ELexType::Const) || (check(ELexType::Ao) && current()->raw == "-")) {
+        syncLine();
+        branchCount++;
+        poliz.writeCmd(ECmd::DUP);
 
-		bool hasMinus = false;
-		if (check(ELexType::Ao) && current()->raw == "-") {
-			hasMinus = true;
-			next();
-		}
+        bool hasMinus = false;
+        if (check(ELexType::Ao) && current()->raw == "-") {
+            hasMinus = true;
+            next();
+        }
 
-		if (!check(ELexType::Const)) {
-			setError("Syntax error: Expected constant in case branch");
-			return false;
-		}
-		poliz.writeConst(current()->index);
-		next();
-		if (hasMinus) {
-			poliz.writeCmd(ECmd::NEG);
-		}
+        if (!check(ELexType::Const)) {
+            setError("Syntax error: Expected constant in case branch");
+            return false;
+        }
+        poliz.writeConst(current()->index);
+        next();
+        if (hasMinus) {
+            poliz.writeCmd(ECmd::NEG);
+        }
 
-		poliz.writeCmd(ECmd::CMPE);
-		int nextBranchJz = poliz.writeCmdPtr(-1);
-		poliz.writeCmd(ECmd::JZ);
-		poliz.writeCmd(ECmd::POP);
+        poliz.writeCmd(ECmd::CMPE);
+        int nextBranchJz = poliz.writeCmdPtr(-1);
+        poliz.writeCmd(ECmd::JZ);
+        poliz.writeCmd(ECmd::POP);
 
-		if (!check(ELexType::Colon)) {
-			setError("Syntax error: Expected ':' after case constant");
-			return false;
-		}
-		next();
+        if (!check(ELexType::Colon)) {
+            setError("Syntax error: Expected ':' after case constant");
+            return false;
+        }
+        next();
 
-		if (!Statement()) return false;
+        if (!Statement()) return false;
 
-		endJumps.push_back(poliz.writeCmdPtr(-1));
-		poliz.writeCmd(ECmd::JMP);
-		poliz.setCmdPtr(nextBranchJz, poliz.size());
+        endJumps.push_back(poliz.writeCmdPtr(-1));
+        poliz.writeCmd(ECmd::JMP);
+        poliz.setCmdPtr(nextBranchJz, poliz.size());
 
-		if (check(ELexType::Semicolon)) {
-			next();
-		} else if (!check(ELexType::Else) && !check(ELexType::End)) {
-			setError("Syntax error: Expected ';', 'else' or 'end' in case");
-			return false;
-		}
-	}
+        if (check(ELexType::Semicolon)) {
+            next();
+        } else if (!check(ELexType::Else) && !check(ELexType::End)) {
+            setError("Syntax error: Expected ';', 'else' or 'end' in case");
+            return false;
+        }
+    }
 
-	if (branchCount == 0) {
-		setError("Syntax error: Expected at least one branch in case");
-		return false;
-	}
+    if (branchCount == 0) {
+        setError("Syntax error: Expected at least one branch in case");
+        return false;
+    }
 
-	poliz.writeCmd(ECmd::POP);
+    poliz.writeCmd(ECmd::POP);
 
-	if (check(ELexType::Else)) {
-		next();
-		if (!StmtList()) return false;
-	}
+    if (check(ELexType::Else)) {
+        next();
+        if (!StmtList()) return false;
+    }
 
-	if (!check(ELexType::End)) {
-		setError("Syntax error: Expected 'end' to close case");
-		return false;
-	}
-	next();
+    if (!check(ELexType::End)) {
+        setError("Syntax error: Expected 'end' to close case");
+        return false;
+    }
+    next();
 
-	for (int jmpPtr : endJumps) {
-		poliz.setCmdPtr(jmpPtr, poliz.size());
-	}
-	return true;
+    for (int jmpPtr : endJumps) {
+        poliz.setCmdPtr(jmpPtr, poliz.size());
+    }
+    return true;
 }
 
 bool Parser::Expr() {
-	return OrExpr();
+    return OrExpr();
 }
 
 bool Parser::OrExpr() {
-	if (!AndExpr()) return false;
-	while (check(ELexType::Or)) {
-		next();
-		if (!AndExpr()) return false;
-		poliz.writeCmd(ECmd::OR);
-	}
-	return true;
+    if (!AndExpr()) return false;
+    while (check(ELexType::Or)) {
+        next();
+        if (!AndExpr()) return false;
+        poliz.writeCmd(ECmd::OR);
+    }
+    return true;
 }
 
 bool Parser::AndExpr() {
-	if (!NotExpr()) return false;
-	while (check(ELexType::And)) {
-		next();
-		if (!NotExpr()) return false;
-		poliz.writeCmd(ECmd::AND);
-	}
-	return true;
+    if (!NotExpr()) return false;
+    while (check(ELexType::And)) {
+        next();
+        if (!NotExpr()) return false;
+        poliz.writeCmd(ECmd::AND);
+    }
+    return true;
 }
 
 bool Parser::NotExpr() {
-	if (check(ELexType::Not)) {
-		next();
-		if (!NotExpr()) return false;
-		poliz.writeCmd(ECmd::NOT);
-		return true;
-	}
-	return RelExpr();
+    if (check(ELexType::Not)) {
+        next();
+        if (!NotExpr()) return false;
+        poliz.writeCmd(ECmd::NOT);
+        return true;
+    }
+    return RelExpr();
 }
 
 bool Parser::RelExpr() {
-	syncLine();
-	if (!ArithExpr()) return false;
+    syncLine();
+    if (!ArithExpr()) return false;
 
-	if (check(ELexType::Rel)) {
-		std::string op = current()->raw;
-		next();
-		if (!ArithExpr()) return false;
+    if (check(ELexType::Rel)) {
+        std::string op = current()->raw;
+        next();
+        if (!ArithExpr()) return false;
 
-		if (op == "=") poliz.writeCmd(ECmd::CMPE);
-		else if (op == "<>") poliz.writeCmd(ECmd::CMPNE);
-		else if (op == "<") poliz.writeCmd(ECmd::CMPL);
-		else if (op == "<=") poliz.writeCmd(ECmd::CMPLE);
-		else if (op == ">") poliz.writeCmd(ECmd::CMPG);
-		else if (op == ">=") poliz.writeCmd(ECmd::CMPGE);
-	}
-	return true;
+        if (op == "=") poliz.writeCmd(ECmd::CMPE);
+        else if (op == "<>") poliz.writeCmd(ECmd::CMPNE);
+        else if (op == "<") poliz.writeCmd(ECmd::CMPL);
+        else if (op == "<=") poliz.writeCmd(ECmd::CMPLE);
+        else if (op == ">") poliz.writeCmd(ECmd::CMPG);
+        else if (op == ">=") poliz.writeCmd(ECmd::CMPGE);
+    }
+    return true;
 }
 
 bool Parser::ArithExpr() {
-	syncLine();
-	if (!Term()) return false;
-	while (check(ELexType::Ao)) {
-		std::string op = current()->raw;
-		next();
-		if (!Term()) return false;
-		if (op == "+") poliz.writeCmd(ECmd::ADD);
-		else if (op == "-") poliz.writeCmd(ECmd::SUB);
-	}
-	return true;
+    syncLine();
+    if (!Term()) return false;
+    while (check(ELexType::Ao)) {
+        std::string op = current()->raw;
+        next();
+        if (!Term()) return false;
+        if (op == "+") poliz.writeCmd(ECmd::ADD);
+        else if (op == "-") poliz.writeCmd(ECmd::SUB);
+    }
+    return true;
 }
 
 bool Parser::Term() {
-	syncLine();
-	if (!Factor()) return false;
-	while (check(ELexType::Mul)) {
-		std::string op = current()->raw;
-		next();
-		if (!Factor()) return false;
-		if (op == "*") poliz.writeCmd(ECmd::MUL);
-		else if (op == "/") poliz.writeCmd(ECmd::DIV);
-	}
-	return true;
+    syncLine();
+    if (!Factor()) return false;
+    while (check(ELexType::Mul)) {
+        std::string op = current()->raw;
+        next();
+        if (!Factor()) return false;
+        if (op == "*") poliz.writeCmd(ECmd::MUL);
+        else if (op == "/") poliz.writeCmd(ECmd::DIV);
+    }
+    return true;
 }
 
 bool Parser::Factor() {
-	syncLine();
-	if (check(ELexType::Var)) {
-		int idx = varTable.find(current()->raw);
-		if (idx == -1 || !varTable.getByIndex(idx).declared) {
-			setError("Semantic error: Use of undeclared variable '" + current()->raw + "'");
-			return false;
-		}
-		poliz.writeVar(idx);
-		next();
-		return true;
-	}
+    syncLine();
+    if (check(ELexType::Var)) {
+        if (peek(1) != nullptr && peek(1)->type == ELexType::OpenParen) {
+            return FuncCall();
+        }
+        if (!emitVarRef(current()->raw)) return false;
+        next();
+        return true;
+    }
 
     if (check(ELexType::Const)) {
         poliz.writeConst(current()->index);
@@ -533,24 +753,24 @@ bool Parser::Factor() {
     }
 
     if (check(ELexType::OpenParen)) {
-    	next();
-    	if (!Expr()) return false;
-    	if (check(ELexType::CloseParen)) {
-    		next();
-    		return true;
-    	}
-    	setError("Syntax error: Expected ')' after expression");
-    	return false;
+        next();
+        if (!Expr()) return false;
+        if (check(ELexType::CloseParen)) {
+            next();
+            return true;
+        }
+        setError("Syntax error: Expected ')' after expression");
+        return false;
     }
 
     if (check(ELexType::Ao)) {
-    	std::string op = current()->raw;
-    	next();
-    	if (!Factor()) return false;
-    	if (op == "-") poliz.writeCmd(ECmd::NEG);
-    	return true;
+        std::string op = current()->raw;
+        next();
+        if (!Factor()) return false;
+        if (op == "-") poliz.writeCmd(ECmd::NEG);
+        return true;
     }
 
     setError("Syntax error: Expected variable, constant, parenthesized expression, or unary sign");
-	return false;
+    return false;
 }

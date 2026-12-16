@@ -24,27 +24,29 @@ const TermEntry TERMINAL_TABLE[] = {
     {13, "and",   ELexType::And},
     {14, "or",    ELexType::Or},
     {15, "not",   ELexType::Not},
-    {16, ":=",    ELexType::Assign},
-    {17, "+",     ELexType::Ao},
-    {18, "-",     ELexType::Ao},
-    {19, "*",     ELexType::Mul},
-    {20, "/",     ELexType::Mul},
-    {21, "<",     ELexType::Rel},
-    {22, ">",     ELexType::Rel},
-    {23, "=",     ELexType::Rel},
-    {24, "<=",    ELexType::Rel},
-    {25, ">=",    ELexType::Rel},
-    {26, "<>",    ELexType::Rel},
-    {27, ";",     ELexType::Semicolon},
-    {28, ",",     ELexType::Comma},
-    {29, ":",     ELexType::Colon},
-    {30, ".",     ELexType::Dot},
-    {31, "(",     ELexType::OpenParen},
-    {32, ")",     ELexType::CloseParen}
+    {16, "function", ELexType::Function},
+    {17, "return", ELexType::Return},
+    {18, ":=",    ELexType::Assign},
+    {19, "+",     ELexType::Ao},
+    {20, "-",     ELexType::Ao},
+    {21, "*",     ELexType::Mul},
+    {22, "/",     ELexType::Mul},
+    {23, "<",     ELexType::Rel},
+    {24, ">",     ELexType::Rel},
+    {25, "=",     ELexType::Rel},
+    {26, "<=",    ELexType::Rel},
+    {27, ">=",    ELexType::Rel},
+    {28, "<>",    ELexType::Rel},
+    {29, ";",     ELexType::Semicolon},
+    {30, ",",     ELexType::Comma},
+    {31, ":",     ELexType::Colon},
+    {32, ".",     ELexType::Dot},
+    {33, "(",     ELexType::OpenParen},
+    {34, ")",     ELexType::CloseParen}
 };
 
 const int TERMINAL_COUNT = sizeof(TERMINAL_TABLE) / sizeof(TERMINAL_TABLE[0]);
-const int KEYWORD_COUNT = 16;
+const int KEYWORD_COUNT = 18;
 
 bool Lexer::isSpecChar(char c) {
     return c == '+' || c == '-' || c == '*' || c == '/' || c == '=' ||
@@ -104,7 +106,7 @@ bool Lexer::addConstToken(const std::string& numStr, int pos, int line) {
 
 bool Lexer::addSpecToken(char c, int pos, int line) {
     std::string sym(1, c);
-    for (int i = 13; i < TERMINAL_COUNT; ++i) {
+    for (int i = KEYWORD_COUNT; i < TERMINAL_COUNT; ++i) {
         if (sym == TERMINAL_TABLE[i].symbol) {
             tokens.push_back({TERMINAL_TABLE[i].type, TERMINAL_TABLE[i].index, pos, line, sym});
             return true;
@@ -258,12 +260,12 @@ bool Lexer::analyze(const std::string& input) {
 
             case EState::Acol:
                 if (c == '=') {
-                    tokens.push_back({ELexType::Assign, 16, static_cast<int>(startPos), startLine, ":="});
+                    tokens.push_back({ELexType::Assign, 18, static_cast<int>(startPos), startLine, ":="});
                     buf.clear();
                     state = EState::S;
                     i++;
                 } else {
-                    tokens.push_back({ELexType::Colon, 29, static_cast<int>(startPos), startLine, ":"});
+                    tokens.push_back({ELexType::Colon, 31, static_cast<int>(startPos), startLine, ":"});
                     buf.clear();
                     state = EState::S;
                 }
@@ -271,17 +273,17 @@ bool Lexer::analyze(const std::string& input) {
 
             case EState::Aless:
                 if (c == '=') {
-                    tokens.push_back({ELexType::Rel, 24, static_cast<int>(startPos), startLine, "<="});
+                    tokens.push_back({ELexType::Rel, 26, static_cast<int>(startPos), startLine, "<="});
                     buf.clear();
                     state = EState::S;
                     i++;
                 } else if (c == '>') {
-                    tokens.push_back({ELexType::Rel, 26, static_cast<int>(startPos), startLine, "<>"});
+                    tokens.push_back({ELexType::Rel, 28, static_cast<int>(startPos), startLine, "<>"});
                     buf.clear();
                     state = EState::S;
                     i++;
                 } else {
-                    tokens.push_back({ELexType::Rel, 21, static_cast<int>(startPos), startLine, "<"});
+                    tokens.push_back({ELexType::Rel, 23, static_cast<int>(startPos), startLine, "<"});
                     buf.clear();
                     state = EState::S;
                 }
@@ -289,12 +291,12 @@ bool Lexer::analyze(const std::string& input) {
 
             case EState::Agreater:
                 if (c == '=') {
-                    tokens.push_back({ELexType::Rel, 25, static_cast<int>(startPos), startLine, ">="});
+                    tokens.push_back({ELexType::Rel, 27, static_cast<int>(startPos), startLine, ">="});
                     buf.clear();
                     state = EState::S;
                     i++;
                 } else {
-                    tokens.push_back({ELexType::Rel, 22, static_cast<int>(startPos), startLine, ">"});
+                    tokens.push_back({ELexType::Rel, 24, static_cast<int>(startPos), startLine, ">"});
                     buf.clear();
                     state = EState::S;
                 }

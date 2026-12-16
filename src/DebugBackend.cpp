@@ -42,10 +42,14 @@ std::string DebugBackend::formatPolizEntry(const PostfixEntry& e) const {
             return Poliz::cmdToString(static_cast<ECmd>(e.index));
         case EEntryType::Var:
             return lexer.getVarTable().getByIndex(e.index).name + " (var)";
+        case EEntryType::LocalVar:
+            return "local[" + std::to_string(e.index) + "]";
         case EEntryType::Const: {
             const Value& v = lexer.getConstTable().at(e.index);
             return v.isString() ? ("'" + v.toString() + "'") : v.toString();
         }
+        case EEntryType::Func:
+            return "fn:" + poliz.getFunction(e.index).name;
         case EEntryType::CmdPtr:
             return "@" + std::to_string(e.index);
     }
@@ -91,6 +95,8 @@ void DebugBackend::sendState(const std::string& status, const std::string& error
             if (i > 0) ss << ",";
             if (st[i].kind == Interpreter::StackItem::Kind::Val) {
                 ss << "\"" << escapeJson(st[i].val.toString()) << "\"";
+            } else if (st[i].kind == Interpreter::StackItem::Kind::LocalVarRef) {
+                ss << "\"&local[" << st[i].varRef << "]\"";
             } else {
                 ss << "\"&" << escapeJson(lexer.getVarTable().getByIndex(st[i].varRef).name) << "\"";
             }

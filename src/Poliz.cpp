@@ -12,6 +12,11 @@ int Poliz::writeVar(int varIndex) {
     return static_cast<int>(entries.size()) - 1;
 }
 
+int Poliz::writeLocalVar(int localIndex) {
+    entries.push_back({EEntryType::LocalVar, localIndex, currentLine});
+    return static_cast<int>(entries.size()) - 1;
+}
+
 int Poliz::writeConst(int constIndex) {
     entries.push_back({EEntryType::Const, constIndex, currentLine});
     return static_cast<int>(entries.size()) - 1;
@@ -20,6 +25,25 @@ int Poliz::writeConst(int constIndex) {
 int Poliz::writeCmdPtr(int ptr) {
     entries.push_back({EEntryType::CmdPtr, ptr, currentLine});
     return static_cast<int>(entries.size()) - 1;
+}
+
+int Poliz::writeFuncRef(int funcIndex) {
+    entries.push_back({EEntryType::Func, funcIndex, currentLine});
+    return static_cast<int>(entries.size()) - 1;
+}
+
+int Poliz::addFunction(const FuncInfo& info) {
+    functions.push_back(info);
+    return static_cast<int>(functions.size()) - 1;
+}
+
+int Poliz::findFunction(const std::string& name) const {
+    for (int i = 0; i < static_cast<int>(functions.size()); ++i) {
+        if (functions[i].name == name) {
+            return i;
+        }
+    }
+    return -1;
 }
 
 void Poliz::setCmdPtr(int entryIndex, int newPtr) {
@@ -45,6 +69,9 @@ const char* Poliz::cmdToString(ECmd cmd) {
         case ECmd::CMPLE: return "CMPLE";
         case ECmd::CMPG: return "CMPG";
         case ECmd::CMPGE: return "CMPGE";
+        case ECmd::CALL: return "CALL";
+        case ECmd::RET: return "RET";
+        case ECmd::RET_VOID: return "RET_VOID";
         case ECmd::INP:  return "INP";
         case ECmd::OUT:  return "OUT";
         case ECmd::DUP:  return "DUP";
@@ -69,6 +96,9 @@ void Poliz::print(const IdentifierHashTable& varTable,
             case EEntryType::Var:
                 std::cout << varTable.getByIndex(e.index).name << " (var)";
                 break;
+            case EEntryType::LocalVar:
+                std::cout << "local[" << e.index << "]";
+                break;
             case EEntryType::Const: {
                 const Value& val = constTable.at(e.index);
                 std::string str = val.isString() ? ("'" + val.toString() + "'") : val.toString();
@@ -77,6 +107,9 @@ void Poliz::print(const IdentifierHashTable& varTable,
             }
             case EEntryType::CmdPtr:
                 std::cout << "@" << e.index;
+                break;
+            case EEntryType::Func:
+                std::cout << "fn:" << functions.at(e.index).name;
                 break;
         }
         std::cout << "\n";

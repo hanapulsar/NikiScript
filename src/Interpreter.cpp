@@ -5,13 +5,16 @@
 Interpreter::Interpreter(const Poliz& p,
                          IdentifierHashTable& vars,
                          const std::vector<Value>& consts)
-    : poliz(p), varTable(vars), constTable(consts), pos(0), pendingInputVar(-1) {}
+    : poliz(p), varTable(vars), constTable(consts),
+      pos(0), pendingInputVar(-1), pendingInputIsLocal(false) {}
 
 void Interpreter::reset() {
     stack.clear();
     outputs.clear();
+    callStack.clear();
     pos = 0;
     pendingInputVar = -1;
+    pendingInputIsLocal = false;
 }
 
 void Interpreter::pushVal(const Value& val) {
@@ -37,6 +40,17 @@ Value Interpreter::popVal() {
         return var.value;
     }
 
+    if (item.kind == StackItem::Kind::LocalVarRef) {
+        if (callStack.empty()) {
+            throw std::runtime_error("Обращение к локальной переменной вне функции");
+        }
+        const CallFrame& frame = callStack.back();
+        if (!frame.initialized.at(item.varRef)) {
+            throw std::runtime_error("Использование неинициализированной локальной переменной");
+        }
+        return frame.locals.at(item.varRef);
+    }
+
     return item.val;
 }
 
@@ -52,7 +66,15 @@ void Interpreter::pushElm(const PostfixEntry& entry) {
             stack.push_back(item);
             break;
         }
+        case EEntryType::LocalVar: {
+            StackItem item;
+            item.kind = StackItem::Kind::LocalVarRef;
+            item.varRef = entry.index;
+            stack.push_back(item);
+            break;
+        }
         case EEntryType::CmdPtr:
+        case EEntryType::Func:
             pushVal(Value(entry.index));
             break;
         case EEntryType::Cmd:
@@ -68,27 +90,51 @@ void Interpreter::setVarAndPop(const Value& val) {
     StackItem item = stack.back();
     stack.pop_back();
 
-    if (item.kind != StackItem::Kind::VarRef) {
-        throw std::runtime_error("Команда SET ожидает ссылку на переменную в стеке");
+    if (item.kind == StackItem::Kind::VarRef) {
+        VarEntry& var = varTable.getByIndex(item.varRef);
+        var.value = val;
+        var.initialized = true;
+        return;
     }
 
-    VarEntry& var = varTable.getByIndex(item.varRef);
-    var.value = val;
-    var.initialized = true;
+    if (item.kind == StackItem::Kind::LocalVarRef) {
+        if (callStack.empty()) {
+            throw std::runtime_error("Команда SET для локальной переменной вне функции");
+        }
+        CallFrame& frame = callStack.back();
+        frame.locals.at(item.varRef) = val;
+        frame.initialized.at(item.varRef) = true;
+        return;
+    }
+
+    throw std::runtime_error("Команда SET ожидает ссылку на переменную в стеке");
 }
 
 std::string Interpreter::getPendingInputVarName() const {
     if (pendingInputVar < 0) return "";
+    if (pendingInputIsLocal) return "local[" + std::to_string(pendingInputVar) + "]";
     return varTable.getByIndex(pendingInputVar).name;
 }
 
 void Interpreter::provideInput(const std::string& inputStr) {
     if (pendingInputVar < 0) return;
 
-    VarEntry& var = varTable.getByIndex(pendingInputVar);
-    var.value = Value::parseFromString(inputStr);
-    var.initialized = true;
+    Value parsed = Value::parseFromString(inputStr);
+    if (pendingInputIsLocal) {
+        if (callStack.empty()) {
+            throw std::runtime_error("Попытка ввода в локальную переменную вне функции");
+        }
+        CallFrame& frame = callStack.back();
+        frame.locals.at(pendingInputVar) = parsed;
+        frame.initialized.at(pendingInputVar) = true;
+    } else {
+        VarEntry& var = varTable.getByIndex(pendingInputVar);
+        var.value = parsed;
+        var.initialized = true;
+    }
+
     pendingInputVar = -1;
+    pendingInputIsLocal = false;
 }
 
 Interpreter::EStatus Interpreter::step() {
@@ -157,10 +203,20 @@ Interpreter::EStatus Interpreter::step() {
                 }
                 StackItem item = stack.back();
                 stack.pop_back();
-                if (item.kind != StackItem::Kind::VarRef) {
+
+                if (item.kind == StackItem::Kind::VarRef) {
+                    pendingInputIsLocal = false;
+                    pendingInputVar = item.varRef;
+                } else if (item.kind == StackItem::Kind::LocalVarRef) {
+                    if (callStack.empty()) {
+                        throw std::runtime_error("Команда INP для локальной переменной вне функции");
+                    }
+                    pendingInputIsLocal = true;
+                    pendingInputVar = item.varRef;
+                } else {
                     throw std::runtime_error("Команда INP ожидает переменную в стеке");
                 }
-                pendingInputVar = item.varRef;
+
                 pos++;
                 return EStatus::WaitingInput;
             }
@@ -175,11 +231,56 @@ Interpreter::EStatus Interpreter::step() {
                 stack.push_back(stack.back());
                 break;
             }
-            
+
             case ECmd::POP: {
                 if (stack.empty()) throw std::runtime_error("Ошибка стека в команде POP");
                 stack.pop_back();
                 break;
+            }
+
+            case ECmd::CALL: {
+                int funcIdx = popVal().asInt();
+                const FuncInfo& fn = poliz.getFunction(funcIdx);
+                if (callStack.size() >= 1000) {
+                    throw std::runtime_error("Переполнение стека вызовов (слишком глубокая рекурсия)");
+                }
+
+                CallFrame frame;
+                frame.returnAddr = pos + 1;
+                frame.locals.resize(fn.localCount);
+                frame.initialized.assign(fn.localCount, false);
+
+                for (int i = fn.paramCount - 1; i >= 0; --i) {
+                    frame.locals[i] = popVal();
+                    frame.initialized[i] = true;
+                }
+
+                callStack.push_back(std::move(frame));
+                pos = fn.startAddr;
+                return (pos >= poliz.size()) ? EStatus::Finished : EStatus::Running;
+            }
+
+            case ECmd::RET: {
+                if (callStack.empty()) {
+                    throw std::runtime_error("Команда RET вне функции");
+                }
+                Value retVal = popVal();
+                int retAddr = callStack.back().returnAddr;
+                callStack.pop_back();
+                pushVal(retVal);
+                pos = retAddr;
+                return (pos >= poliz.size()) ? EStatus::Finished : EStatus::Running;
+            }
+
+            case ECmd::RET_VOID: {
+                if (callStack.empty()) {
+                    throw std::runtime_error("Команда RET_VOID вне функции");
+                }
+                int retAddr = callStack.back().returnAddr;
+                callStack.pop_back();
+                pushVal(Value(0));
+                pos = retAddr;
+                return (pos >= poliz.size()) ? EStatus::Finished : EStatus::Running;
             }
         }
     } else {
@@ -198,6 +299,8 @@ void Interpreter::printDebugState() const {
     for (size_t i = 0; i < stack.size(); ++i) {
         if (stack[i].kind == StackItem::Kind::Val) {
             std::cout << stack[i].val.toString();
+        } else if (stack[i].kind == StackItem::Kind::LocalVarRef) {
+            std::cout << "&local[" << stack[i].varRef << "]";
         } else {
             std::cout << "&" << varTable.getByIndex(stack[i].varRef).name;
         }
