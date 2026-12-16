@@ -47,6 +47,8 @@ const char* Poliz::cmdToString(ECmd cmd) {
         case ECmd::CMPGE: return "CMPGE";
         case ECmd::INP:  return "INP";
         case ECmd::OUT:  return "OUT";
+        case ECmd::DUP:  return "DUP";
+        case ECmd::POP:  return "POP";
     }
     return "?";
 }

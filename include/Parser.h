@@ -4,6 +4,7 @@
 #include "Poliz.h"
 #include <vector>
 #include <string>
+#include <unordered_map>
 
 class Parser {
 private:
@@ -15,7 +16,17 @@ private:
     std::string errorMsg;
     int errorPos = -1;
 
+    struct PendingGoto {
+        std::string label;
+        int polizPtrIndex;
+        int pos;
+    };
+
+    std::unordered_map<std::string, int> labels;
+    std::vector<PendingGoto> pendingGotos;
+
     const Token* current() const;
+    const Token* peek(int offset = 1) const;
     bool check(ELexType type) const;
     void next();
     void setError(const std::string& msg);
@@ -24,6 +35,7 @@ private:
     bool VarList();
     bool StmtList();
     bool Statement();
+    bool CaseStatement();
     bool Expr();
     bool OrExpr();
     bool AndExpr();

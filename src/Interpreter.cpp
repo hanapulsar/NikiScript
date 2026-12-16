@@ -195,6 +195,18 @@ Interpreter::EStatus Interpreter::step() {
                 outputs.push_back(popVal().toString());
                 break;
             }
+
+            case ECmd::DUP: {
+                if (stack.empty()) throw std::runtime_error("Ошибка стека в команде DUP");
+                stack.push_back(stack.back());
+                break;
+            }
+            
+            case ECmd::POP: {
+                if (stack.empty()) throw std::runtime_error("Ошибка стека в команде POP");
+                stack.pop_back();
+                break;
+            }
         }
     } else {
         pushElm(entry);

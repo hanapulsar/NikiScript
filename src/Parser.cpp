@@ -13,6 +13,13 @@ const Token* Parser::current() const {
 	return nullptr;
 }
 
+const Token* Parser::peek(int offset) const {
+	if (pos + offset < tokens.size()) {
+		return &tokens[pos + offset];
+	}
+	return nullptr;
+}
+
 bool Parser::check(ELexType type) const {
 	const Token* tok = current();
 	return tok != nullptr && tok->type == type;
@@ -46,8 +53,20 @@ bool Parser::parse() {
 	pos = 0;
 	errorPos = -1;
 	errorMsg.clear();
+	labels.clear();
+	pendingGotos.clear();
 
 	if (!Program()) return false;
+
+	for (const auto& g : pendingGotos) {
+		auto it = labels.find(g.label);
+		if (it == labels.end()) {
+			errorPos = g.pos;
+			errorMsg = "Semantic error: Undefined label '" + g.label + "'";
+			return false;
+		}
+		poliz.setCmdPtr(g.polizPtrIndex, it->second);
+	}
 
 	// leftover tokens
 	if (current() != nullptr) {
@@ -158,8 +177,20 @@ bool Parser::Statement() {
 		return false;
 	}
 
-	// 1. Присваивание: var := <Expr>
+	// 1. Присваивание: var := <Expr> (или метка : )
 	if (check(ELexType::Var)) {
+		if (peek(1) != nullptr && peek(1)->type == ELexType::Colon) {
+			std::string lbl = current()->raw;
+			if (labels.count(lbl)) {
+				setError("Semantic error: Duplicate label '" + lbl + "'");
+				return false;
+			}
+			labels[lbl] = poliz.size();
+			next();
+			next();
+			return Statement();
+		}
+
 		int idx = varTable.find(current()->raw);
 		// Семантика: проверка объявления
 		if (idx == -1 || !varTable.getByIndex(idx).declared) {
@@ -183,7 +214,26 @@ bool Parser::Statement() {
 		return true;
 	}
 
-	// 2. Цикл: while <Expr> do <Statement>
+	// 2. Переход: goto <label>
+	if (check(ELexType::Goto)) {
+	    next();
+	    if (!check(ELexType::Var)) {
+	        setError("Syntax error: Expected label name after 'goto'");
+	        return false;
+	    }
+	    int ptrIdx = poliz.writeCmdPtr(-1);
+	    poliz.writeCmd(ECmd::JMP);
+	    pendingGotos.push_back({current()->raw, ptrIdx, current()->pos});
+	    next();
+	    return true;
+	}
+
+	// 3. Оператор выбора: case <Expr>
+	if (check(ELexType::Case)) {
+		return CaseStatement();
+	}
+
+	// 4. Цикл: while <Expr> do <Statement>
 	if (check(ELexType::While)) {
 		next();
 		int indFirst = poliz.size();
@@ -209,7 +259,7 @@ bool Parser::Statement() {
 		return true;
 	}
 
-	// 3. Условный оператор: if <Expr> then <Statement> [ else <Statement> ]
+	// 5. Условный оператор: if <Expr> then <Statement> [ else <Statement> ]
 	if (check(ELexType::If)) {
 		next();
 		if (!Expr()) return false;
@@ -239,7 +289,7 @@ bool Parser::Statement() {
 		return true;
 	}
 
-	// 4. Блок: begin <StmtList> end
+	// 6. Блок: begin <StmtList> end
 	if (check(ELexType::Begin)) {
 		next();
 		if (!StmtList()) return false;
@@ -252,7 +302,7 @@ bool Parser::Statement() {
 		}
 	}
 
-	// 5. Ввод: read ( var )
+	// 7. Ввод: read ( var )
 	if (check(ELexType::Read)) {
 		next();
 		if (check(ELexType::OpenParen)) next(); else { setError("Expected '('"); return false; }
@@ -271,7 +321,7 @@ bool Parser::Statement() {
 		return true;
 	}
 
-	// 6. Вывод: write ( <Expr> )
+	// 8. Вывод: write ( <Expr> )
 	if (check(ELexType::Write)) {
 		next();
 		if (check(ELexType::OpenParen)) next(); else { setError("Expected '('"); return false; }
@@ -285,6 +335,88 @@ bool Parser::Statement() {
 
 	setError("Syntax error: Unknown statement start");
 	return false;
+}
+
+bool Parser::CaseStatement() {
+	next();
+	if (!Expr()) return false;
+
+	if (!check(ELexType::Of)) {
+		setError("Syntax error: Expected 'of' in case statement");
+		return false;
+	}
+	next();
+
+	std::vector<int> endJumps;
+	int branchCount = 0;
+
+	while (check(ELexType::Const) || (check(ELexType::Ao) && current()->raw == "-")) {
+		branchCount++;
+		poliz.writeCmd(ECmd::DUP);
+
+		bool hasMinus = false;
+		if (check(ELexType::Ao) && current()->raw == "-") {
+			hasMinus = true;
+			next();
+		}
+
+		if (!check(ELexType::Const)) {
+			setError("Syntax error: Expected constant in case branch");
+			return false;
+		}
+		poliz.writeConst(current()->index);
+		next();
+		if (hasMinus) {
+			poliz.writeCmd(ECmd::NEG);
+		}
+
+		poliz.writeCmd(ECmd::CMPE);
+		int nextBranchJz = poliz.writeCmdPtr(-1);
+		poliz.writeCmd(ECmd::JZ);
+		poliz.writeCmd(ECmd::POP);
+
+		if (!check(ELexType::Colon)) {
+			setError("Syntax error: Expected ':' after case constant");
+			return false;
+		}
+		next();
+
+		if (!Statement()) return false;
+
+		endJumps.push_back(poliz.writeCmdPtr(-1));
+		poliz.writeCmd(ECmd::JMP);
+		poliz.setCmdPtr(nextBranchJz, poliz.size());
+
+		if (check(ELexType::Semicolon)) {
+			next();
+		} else if (!check(ELexType::Else) && !check(ELexType::End)) {
+			setError("Syntax error: Expected ';', 'else' or 'end' in case");
+			return false;
+		}
+	}
+
+	if (branchCount == 0) {
+		setError("Syntax error: Expected at least one branch in case");
+		return false;
+	}
+
+	poliz.writeCmd(ECmd::POP);
+
+	if (check(ELexType::Else)) {
+		next();
+		if (!StmtList()) return false;
+	}
+
+	if (!check(ELexType::End)) {
+		setError("Syntax error: Expected 'end' to close case");
+		return false;
+	}
+	next();
+
+	for (int jmpPtr : endJumps) {
+		poliz.setCmdPtr(jmpPtr, poliz.size());
+	}
+	return true;
 }
 
 bool Parser::Expr() {

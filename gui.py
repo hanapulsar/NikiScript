@@ -239,19 +239,20 @@ class App(tk.Tk):
 
     def load_sample(self):
         code = (
-            "var a, b, c;\n"
+            "var choice;\n"
             "begin\n"
-            "  write('Привет!');\n"
-            "  read(a);\n"
-            "  read(b);\n"
-            "  if (a <= 3.14) and not (b <> 0) then\n"
-            "    begin\n"
-            "      a := -a + b * 2.5 / 2;\n"
-            "      c := 3 / 2;\n"
-            "    end\n"
-            "  else\n"
-            "    a := 0;\n"
-            "  write(a);\n"
+            "  again: read(choice);\n"
+            "    1: write('Выбрано 1');\n"
+            "    2: begin\n"
+            "         write('Выбрано 2 — выход');\n"
+            "         goto finish;\n"
+            "       end;\n"
+            "    else begin\n"
+            "      write('Неверно, повторите');\n"
+            "      goto again;\n"
+            "    end;\n"
+            "  end;\n"
+            "  finish: write('Конец');\n"
             "end.\n"
         )
         self.editor.insert("1.0", code)

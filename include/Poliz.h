@@ -16,7 +16,8 @@ enum class ECmd {
     ADD, SUB, MUL, DIV, NEG,
     AND, OR, NOT,
     CMPE, CMPNE, CMPL, CMPLE, CMPG, CMPGE,
-    INP, OUT
+    INP, OUT,
+    DUP, POP
 };
 
 struct PostfixEntry {
