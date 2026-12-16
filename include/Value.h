@@ -16,6 +16,22 @@ struct Value {
     Value(double v) : type(EValueType::Double), doubleVal(v) {}
     Value(const std::string& s) : type(EValueType::String), strVal(s) {}
 
+    static Value parseFromString(const std::string& inputStr) {
+        try {
+            size_t idx = 0;
+            int iv = std::stoi(inputStr, &idx);
+            if (idx == inputStr.size()) return Value(iv);
+        } catch (...) {}
+
+        try {
+            size_t idx = 0;
+            double dv = std::stod(inputStr, &idx);
+            if (idx == inputStr.size()) return Value(dv);
+        } catch (...) {}
+
+        return Value(inputStr);
+    }
+
     bool isDouble() const { return type == EValueType::Double; }
     bool isString() const { return type == EValueType::String; }
 

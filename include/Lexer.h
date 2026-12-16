@@ -19,9 +19,9 @@ private:
 
     int addConst(Value value);
 
-    bool addWordToken(const std::string& word, int pos);
-    bool addConstToken(const std::string& numStr, int pos);
-    bool addSpecToken(char c, int pos);
+    bool addWordToken(const std::string& word, int pos, int line);
+    bool addConstToken(const std::string& numStr, int pos, int line);
+    bool addSpecToken(char c, int pos, int line);
 
 public:
     bool analyze(const std::string& input);

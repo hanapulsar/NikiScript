@@ -30,6 +30,7 @@ private:
     bool check(ELexType type) const;
     void next();
     void setError(const std::string& msg);
+    void syncLine();
 
     bool Program();
     bool VarList();

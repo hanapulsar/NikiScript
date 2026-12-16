@@ -53,6 +53,13 @@ class Backend:
     def send_input(self, val):
         return self.send("INPUT " + val)
 
+    def set_bps(self, addrs):
+        s = " ".join(str(a) for a in sorted(addrs))
+        return self.send("SET_BPS " + s)
+
+    def set_var(self, name, val):
+        return self.send(f"SET_VAR {name} {val}")
+
     def reset(self):
         return self.send("RESET")
 
@@ -76,6 +83,8 @@ class App(tk.Tk):
         self.cur_file = None
         self.compiled = False
         self.poliz = []
+        self.breakpoints = set()
+        self.cur_pos = 0
 
         try:
             self.backend = Backend(exe_path)
@@ -127,7 +136,9 @@ class App(tk.Tk):
             ed_box, width=4, padx=4, takefocus=0, border=0,
             bg="#f0f0f0", fg="#666666", state=tk.DISABLED, font=("Consolas", 11)
         )
+        self.line_nums.tag_configure("bp", background="#ffcccc", foreground="#a00000")
         self.line_nums.pack(side=tk.LEFT, fill=tk.Y)
+        self.line_nums.bind("<Button-1>", self.on_line_num_click)
 
         ed_scroll = ttk.Scrollbar(ed_box, orient=tk.VERTICAL)
         ed_scroll.pack(side=tk.RIGHT, fill=tk.Y)
@@ -140,6 +151,7 @@ class App(tk.Tk):
         ed_scroll.config(command=self.on_bar_scroll)
 
         self.editor.tag_configure("err_line", background="#ffd6d6")
+        self.editor.tag_configure("cur_line", background="#d9ecff")
         self.editor.bind("<KeyRelease>", self.on_code_edit)
         self.editor.bind("<ButtonRelease-1>", lambda e: self.update_lines())
         self.editor.bind("<MouseWheel>", lambda e: self.after(1, self.update_lines))
@@ -181,6 +193,8 @@ class App(tk.Tk):
         self.poliz_table.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         p_scroll.config(command=self.poliz_table.yview)
         self.poliz_table.tag_configure("cur", background="#ffe082")
+        self.poliz_table.bind("<Button-1>", self.on_poliz_click)
+        self.poliz_table.bind("<Double-1>", self.on_poliz_double_click)
 
         # правая панель - стек и переменные
         right = tk.PanedWindow(self.main_pane, orient=tk.VERTICAL, sashwidth=5, bg="#d0d0d0")
@@ -214,6 +228,78 @@ class App(tk.Tk):
         self.vars_table.column("value", width=130, anchor=tk.W)
         self.vars_table.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         v_scroll.config(command=self.vars_table.yview)
+        self.vars_table.bind("<Double-1>", self.on_var_double_click)
+
+    def highlight_line(self, line):
+        self.editor.tag_remove("cur_line", "1.0", tk.END)
+        if line and 1 <= line <= int(self.editor.index("end-1c").split(".")[0]):
+            self.editor.tag_add("cur_line", f"{line}.0", f"{line}.end+1c")
+            self.editor.see(f"{line}.0")
+
+    def toggle_breakpoint(self, addr):
+        if addr in self.breakpoints:
+            self.breakpoints.remove(addr)
+        else:
+            self.breakpoints.add(addr)
+        try:
+            res = self.backend.set_bps(self.breakpoints)
+            if not res.get("ok"):
+                self.log("Ошибка установки точек останова: " + res.get("error", ""), "err")
+        except Exception as e:
+            messagebox.showerror("Ошибка бэкенда", str(e))
+        self.draw_poliz(self.cur_pos)
+        self.update_lines()
+
+    def on_line_num_click(self, event):
+        line = int(self.line_nums.index(f"@0,{event.y}").split(".")[0])
+        addr = next(
+            (i for i, item in enumerate(self.poliz) if item["line"] == line),
+            None
+        )
+        if addr is not None:
+            self.toggle_breakpoint(addr)
+        return "break"
+
+    def on_poliz_click(self, event):
+        iid = self.poliz_table.identify_row(event.y)
+        if iid and iid.isdigit():
+            item = self.poliz[int(iid)]
+            self.highlight_line(item["line"])
+
+    def on_poliz_double_click(self, event):
+        iid = self.poliz_table.identify_row(event.y)
+        if iid and iid.isdigit():
+            self.toggle_breakpoint(int(iid))
+        return "break"
+
+    def on_var_double_click(self, event):
+        iid = self.vars_table.identify_row(event.y)
+        if not iid:
+            return "break"
+        values = self.vars_table.item(iid, "values")
+        name, value = values[1], values[2]
+        new_val = simpledialog.askstring(
+            "Изменить переменную",
+            f"Новое значение для '{name}':",
+            initialvalue=value,
+            parent=self
+        )
+        if new_val is None:
+            return "break"
+        try:
+            res = self.backend.set_var(name, new_val)
+            if res.get("ok"):
+                self.vars_table.delete(*self.vars_table.get_children())
+                for var in res.get("vars", []):
+                    self.vars_table.insert(
+                        "", tk.END,
+                        values=(var["id"], var["name"], var["value"])
+                    )
+            else:
+                self.log("Ошибка изменения переменной: " + res.get("error", ""), "err")
+        except Exception as e:
+            messagebox.showerror("Ошибка бэкенда", str(e))
+        return "break"
 
     def on_editor_scroll(self, *args):
         self.line_nums.yview_moveto(args[0])
@@ -228,6 +314,9 @@ class App(tk.Tk):
         self.line_nums.config(state=tk.NORMAL)
         self.line_nums.delete("1.0", tk.END)
         self.line_nums.insert("1.0", text)
+        bp_lines = {self.poliz[a]["line"] for a in self.breakpoints if 0 <= a < len(self.poliz)}
+        for ln in bp_lines:
+            self.line_nums.tag_add("bp", f"{ln}.0", f"{ln}.end+1c")
         self.line_nums.yview_moveto(self.editor.yview()[0])
         self.line_nums.config(state=tk.DISABLED)
 
@@ -242,6 +331,7 @@ class App(tk.Tk):
             "var choice;\n"
             "begin\n"
             "  again: read(choice);\n"
+            "  case choice of\n"
             "    1: write('Выбрано 1');\n"
             "    2: begin\n"
             "         write('Выбрано 2 — выход');\n"
@@ -316,16 +406,25 @@ class App(tk.Tk):
         self.poliz_table.delete(*self.poliz_table.get_children())
         for i, item in enumerate(self.poliz):
             is_cur = (i == cur_pos)
-            ptr = "->" if is_cur else ""
+            is_breakpoint = i in self.breakpoints
+            ptr = "●>" if is_breakpoint and is_cur else "●" if is_breakpoint else "->" if is_cur else ""
             tags = ("cur",) if is_cur else ()
-            self.poliz_table.insert("", tk.END, iid=str(i), values=(ptr, i, item), tags=tags)
+            self.poliz_table.insert(
+                "", tk.END, iid=str(i),
+                values=(ptr, i, item.get("text", item)), tags=tags
+            )
         if 0 <= cur_pos < len(self.poliz):
             self.poliz_table.see(str(cur_pos))
 
     def update_ui(self, res):
         st = res.get("status", "")
         self.status_lbl.set("Статус: " + st)
-        self.draw_poliz(res.get("pos", 0))
+        self.cur_pos = res.get("pos", 0)
+        self.draw_poliz(self.cur_pos)
+        if 0 <= self.cur_pos < len(self.poliz):
+            self.highlight_line(self.poliz[self.cur_pos]["line"])
+        else:
+            self.highlight_line(None)
 
         # переворачиваем стек
         self.stack_box.delete(0, tk.END)
@@ -351,6 +450,8 @@ class App(tk.Tk):
         code = self.editor.get("1.0", "end-1c")
 
         try:
+            self.breakpoints.clear()
+            self.update_lines()
             res = self.backend.compile(code)
         except Exception as e:
             messagebox.showerror("Ошибка бэкенда", str(e))

@@ -3,22 +3,22 @@
 #include <iomanip>
 
 int Poliz::writeCmd(ECmd cmd) {
-    entries.push_back({EEntryType::Cmd, static_cast<int>(cmd)});
+    entries.push_back({EEntryType::Cmd, static_cast<int>(cmd), currentLine});
     return static_cast<int>(entries.size()) - 1;
 }
 
 int Poliz::writeVar(int varIndex) {
-    entries.push_back({EEntryType::Var, varIndex});
+    entries.push_back({EEntryType::Var, varIndex, currentLine});
     return static_cast<int>(entries.size()) - 1;
 }
 
 int Poliz::writeConst(int constIndex) {
-    entries.push_back({EEntryType::Const, constIndex});
+    entries.push_back({EEntryType::Const, constIndex, currentLine});
     return static_cast<int>(entries.size()) - 1;
 }
 
 int Poliz::writeCmdPtr(int ptr) {
-    entries.push_back({EEntryType::CmdPtr, ptr});
+    entries.push_back({EEntryType::CmdPtr, ptr, currentLine});
     return static_cast<int>(entries.size()) - 1;
 }
 

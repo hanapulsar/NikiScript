@@ -43,9 +43,8 @@ std::string DebugBackend::formatPolizEntry(const PostfixEntry& e) const {
         case EEntryType::Var:
             return lexer.getVarTable().getByIndex(e.index).name + " (var)";
         case EEntryType::Const: {
-            const Value& val = lexer.getConstTable().at(e.index);
-            std::string str = val.isString() ? ("'" + val.toString() + "'") : val.toString();
-            return str;
+            const Value& v = lexer.getConstTable().at(e.index);
+            return v.isString() ? ("'" + v.toString() + "'") : v.toString();
         }
         case EEntryType::CmdPtr:
             return "@" + std::to_string(e.index);
@@ -65,7 +64,8 @@ void DebugBackend::sendCompileError(const std::string& stage, int pos, const std
               << std::endl; // endl сразу сбрасывает буфер (flush) в pipe
 }
 
-void DebugBackend::sendState(const std::string& status, const std::string& error, bool includePoliz) const {
+void DebugBackend::sendState(const std::string& status, const std::string& error, bool includePoliz) {
+    curStatus = status;
     std::ostringstream ss;
     ss << "{\"ok\":" << (error.empty() ? "true" : "false")
        << ",\"status\":\"" << escapeJson(status) << "\""
@@ -77,7 +77,9 @@ void DebugBackend::sendState(const std::string& status, const std::string& error
         ss << ",\"poliz\":[";
         for (int i = 0; i < poliz.size(); ++i) {
             if (i > 0) ss << ",";
-            ss << "\"" << escapeJson(formatPolizEntry(poliz.at(i))) << "\"";
+            const auto& entry = poliz.at(i);
+            ss << "{\"text\":\"" << escapeJson(formatPolizEntry(entry))
+               << "\",\"line\":" << entry.line << "}";
         }
         ss << "]";
     }
@@ -98,9 +100,12 @@ void DebugBackend::sendState(const std::string& status, const std::string& error
 
     ss << ",\"vars\":[";
     const auto& vt = lexer.getVarTable();
+    bool firstVar = true;
     for (int i = 0; i < vt.count(); ++i) {
-        if (i > 0) ss << ",";
         const VarEntry& v = vt.getByIndex(i);
+        if (!v.declared) continue;
+        if (!firstVar) ss << ",";
+        firstVar = false;
         ss << "{\"id\":" << v.id
            << ",\"name\":\"" << escapeJson(v.name) << "\""
            << ",\"initialized\":" << (v.initialized ? "true" : "false")
@@ -126,6 +131,7 @@ void DebugBackend::handleCompile(int lineCount) {
     interpreter.reset();
     compiled = false;
     poliz.clear();
+    breakAddrs.clear();
 
     std::string code;
     for (int i = 0; i < lineCount; ++i) {
@@ -171,6 +177,37 @@ void DebugBackend::handleReset() {
     sendState("Running");
 }
 
+void DebugBackend::handleSetBps(std::istringstream& iss) {
+    breakAddrs.clear();
+    int addr;
+    while (iss >> addr) {
+        breakAddrs.insert(addr);
+    }
+    sendState(curStatus);
+}
+
+void DebugBackend::handleSetVar(std::istringstream& iss) {
+    if (!compiled) {
+        sendState("Error", "Программа не скомпилирована");
+        return;
+    }
+    std::string name;
+    iss >> name;
+    std::string rawVal;
+    std::getline(iss >> std::ws, rawVal);
+
+    int idx = lexer.getVarTable().find(name);
+    if (idx == -1 || !lexer.getVarTable().getByIndex(idx).declared) {
+        sendState(curStatus, "Переменная '" + name + "' не найдена");
+        return;
+    }
+
+    VarEntry& var = lexer.getVarTable().getByIndex(idx);
+    var.value = Value::parseFromString(rawVal);
+    var.initialized = true;
+    sendState(curStatus);
+}
+
 void DebugBackend::loop() {
     std::string line;
     while (std::getline(std::cin, line)) {
@@ -207,13 +244,28 @@ void DebugBackend::loop() {
             }
             try {
                 auto st = Interpreter::EStatus::Running;
+                bool hitBreakpoint = false;
+                bool firstStep = true;
                 int guard = 0;
                 const int MAX_STEPS = 1000000;
-                while (guard++ < MAX_STEPS) {
+
+                while (guard < MAX_STEPS) {
+                    guard++;
+                    int curPos = interpreter->getPos();
+                    if (!firstStep && breakAddrs.count(curPos)) {
+                        hitBreakpoint = true;
+                        break;
+                    }
+                    firstStep = false;
                     st = interpreter->step();
-                    if (st != Interpreter::EStatus::Running) break;
+                    if (st != Interpreter::EStatus::Running) {
+                        break;
+                    }
                 }
-                if (guard >= MAX_STEPS) {
+
+                if (hitBreakpoint) {
+                    sendState("Breakpoint");
+                } else if (guard >= MAX_STEPS) {
                     sendState("Error", "Превышен лимит шагов (возможно, бесконечный цикл)");
                 } else {
                     sendState(statusToString(st));
@@ -221,6 +273,10 @@ void DebugBackend::loop() {
             } catch (const std::exception& e) {
                 sendState("Error", e.what());
             }
+        } else if (cmd == "SET_BPS") {
+            handleSetBps(iss);
+        } else if (cmd == "SET_VAR") {
+            handleSetVar(iss);
         } else if (cmd == "INPUT") {
             if (!compiled || !interpreter) {
                 sendState("Error", "Программа не скомпилирована");

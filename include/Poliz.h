@@ -23,11 +23,13 @@ enum class ECmd {
 struct PostfixEntry {
     EEntryType type;
     int index;
+    int line = 0;
 };
 
 class Poliz {
 private:
     std::vector<PostfixEntry> entries;
+    int currentLine = 1;
 
 public:
     void clear() { entries.clear(); }
@@ -37,7 +39,8 @@ public:
     int writeConst(int constIndex);
     int writeCmdPtr(int ptr);
     void setCmdPtr(int entryIndex, int newPtr);
-
+    void setCurrentLine(int line) { currentLine = line; }
+    
     int size() const { return static_cast<int>(entries.size()); }
     const PostfixEntry& at(int idx) const { return entries.at(idx); }
     const std::vector<PostfixEntry>& getEntries() const { return entries; }

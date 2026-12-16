@@ -46,6 +46,12 @@ void Parser::setError(const std::string& msg) {
 	}
 }
 
+void Parser::syncLine() {
+    if (current() != nullptr) {
+        poliz.setCurrentLine(current()->line);
+    }
+}
+
 // start
 
 bool Parser::parse() {
@@ -172,10 +178,13 @@ bool Parser::StmtList() {
 
 // <Statement> -> assignment | while | if | block | read | write
 bool Parser::Statement() {
-	if (current() == nullptr) {
+	syncLine();
+	const Token* statementToken = current();
+	if (statementToken == nullptr) {
 		setError("Syntax error: Unexpected end of file inside statement list");
 		return false;
 	}
+	const int stmtLine = statementToken->line;
 
 	// 1. Присваивание: var := <Expr> (или метка : )
 	if (check(ELexType::Var)) {
@@ -210,6 +219,7 @@ bool Parser::Statement() {
 
 		if (!Expr()) return false;
 
+		poliz.setCurrentLine(stmtLine);
 		poliz.writeCmd(ECmd::SET);
 		return true;
 	}
@@ -252,6 +262,7 @@ bool Parser::Statement() {
 
 		if (!Statement()) return false;
 
+		poliz.setCurrentLine(stmtLine);
 		poliz.writeCmdPtr(indFirst);
 		int indLast = poliz.writeCmd(ECmd::JMP);
 
@@ -317,6 +328,7 @@ bool Parser::Statement() {
 		next();
 
 		if (check(ELexType::CloseParen)) next(); else { setError("Expected ')'"); return false; }
+		poliz.setCurrentLine(stmtLine);
 		poliz.writeCmd(ECmd::INP);
 		return true;
 	}
@@ -329,6 +341,7 @@ bool Parser::Statement() {
 		if (!Expr()) return false;
 
 		if (check(ELexType::CloseParen)) next(); else { setError("Expected ')'"); return false; }
+		poliz.setCurrentLine(stmtLine);
 		poliz.writeCmd(ECmd::OUT);
 		return true;
 	}
@@ -338,6 +351,7 @@ bool Parser::Statement() {
 }
 
 bool Parser::CaseStatement() {
+	syncLine();
 	next();
 	if (!Expr()) return false;
 
@@ -351,6 +365,7 @@ bool Parser::CaseStatement() {
 	int branchCount = 0;
 
 	while (check(ELexType::Const) || (check(ELexType::Ao) && current()->raw == "-")) {
+		syncLine();
 		branchCount++;
 		poliz.writeCmd(ECmd::DUP);
 
@@ -454,6 +469,7 @@ bool Parser::NotExpr() {
 }
 
 bool Parser::RelExpr() {
+	syncLine();
 	if (!ArithExpr()) return false;
 
 	if (check(ELexType::Rel)) {
@@ -472,6 +488,7 @@ bool Parser::RelExpr() {
 }
 
 bool Parser::ArithExpr() {
+	syncLine();
 	if (!Term()) return false;
 	while (check(ELexType::Ao)) {
 		std::string op = current()->raw;
@@ -484,6 +501,7 @@ bool Parser::ArithExpr() {
 }
 
 bool Parser::Term() {
+	syncLine();
 	if (!Factor()) return false;
 	while (check(ELexType::Mul)) {
 		std::string op = current()->raw;
@@ -496,6 +514,7 @@ bool Parser::Term() {
 }
 
 bool Parser::Factor() {
+	syncLine();
 	if (check(ELexType::Var)) {
 		int idx = varTable.find(current()->raw);
 		if (idx == -1 || !varTable.getByIndex(idx).declared) {

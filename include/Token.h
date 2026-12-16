@@ -36,6 +36,7 @@ struct Token {
     ELexType type;
     int index;
     int pos;
+    int line = 1;
     std::string raw;
 };
 
