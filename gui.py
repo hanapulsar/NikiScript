@@ -361,6 +361,8 @@ class App(tk.Tk):
             self.cur_file = path
             self.title("NikiScript IDE - " + os.path.basename(path))
             self.compiled = False
+            self.breakpoints.clear()
+            self.poliz = []
             self.update_lines()
             self.log("Открыт файл: " + path, "info")
         except Exception as e:

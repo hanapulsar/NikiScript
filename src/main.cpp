@@ -44,17 +44,20 @@ int main(int argc, char* argv[]) {
     }
 
     const std::string code =
-        "var a, b;\n"
-        "begin\n"
-        "  write('Привет!');\n"
-        "  read(a);\n"
-        "  read(b);\n"
-        "  if (a <= 3.14) and not (b <> 0) then\n"
-        "    a := -a + b * 2.5 / 2\n"
-        "  else\n"
-        "    a := 0;\n"
-        "  write(a);\n"
-        "end.\n";
+            "var res;\n"
+            "\n"
+            "function fact(n);\n"
+            "begin\n"
+            "  if n <= 1 then\n"
+            "    return 1\n"
+            "  else\n"
+            "    return n * fact(n - 1);\n"
+            "end;"
+            "\n"
+            "begin\n"
+            "  res := fact(5);\n"
+            "  write('5! = ' + res);\n"
+            "end.\n";
 
     std::cout << "\n--- ИСХОДНЫЙ КОД ---\n" << code << "\n";
 
@@ -99,6 +102,7 @@ int main(int argc, char* argv[]) {
     std::cout << "\n--- ИТОГОВЫЕ ЗНАЧЕНИЯ ПЕРЕМЕННЫХ ---\n";
     for (int i = 0; i < lexer.getVarTable().count(); ++i) {
         const VarEntry& v = lexer.getVarTable().getByIndex(i);
+        if (!v.declared) continue;
         std::cout << v.name << " = "
                   << (v.initialized ? v.value.toString() : "?") << "\n";
     }
