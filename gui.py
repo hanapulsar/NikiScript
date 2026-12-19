@@ -5,6 +5,54 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
 
+THEMES = {
+    "light": {
+        "bg": "#f3f3f3",
+        "panel_bg": "#ffffff",
+        "fg": "#1e1e1e",
+        "line_bg": "#f0f0f0",
+        "line_fg": "#666666",
+        "con_bg": "#fafafa",
+        "con_fg": "#222222",
+        "con_err": "#c62828",
+        "con_ok": "#1b7f37",
+        "con_info": "#1565c0",
+        "cur_line": "#d9ecff",
+        "err_line": "#ffd6d6",
+        "poliz_cur": "#ffe082",
+        "bp_bg": "#ffcccc",
+        "bp_fg": "#a00000",
+        "sash": "#d0d0d0",
+        "btn_bg": "#e4e4e4",
+        "btn_active": "#d4d4d4",
+        "tree_sel": "#cde8ff",
+        "tree_sel_fg": "#000000",
+    },
+    "dark": {
+        "bg": "#252526",
+        "panel_bg": "#1e1e1e",
+        "fg": "#e0e0e0",
+        "line_bg": "#252526",
+        "line_fg": "#858585",
+        "con_bg": "#181818",
+        "con_fg": "#d4d4d4",
+        "con_err": "#ff6b6b",
+        "con_ok": "#7bed9f",
+        "con_info": "#70a1ff",
+        "cur_line": "#264f78",
+        "err_line": "#5a1d1d",
+        "poliz_cur": "#665500",
+        "bp_bg": "#6e2222",
+        "bp_fg": "#ff9999",
+        "sash": "#3c3c3c",
+        "btn_bg": "#3a3a3c",
+        "btn_active": "#4d4d50",
+        "tree_sel": "#094771",
+        "tree_sel_fg": "#ffffff",
+    },
+}
+
+
 class Backend:
     def __init__(self, exe_path):
         if not os.path.exists(exe_path):
@@ -85,6 +133,7 @@ class App(tk.Tk):
         self.poliz = []
         self.breakpoints = set()
         self.cur_pos = 0
+        self.theme_name = "light"
 
         try:
             self.backend = Backend(exe_path)
@@ -93,11 +142,14 @@ class App(tk.Tk):
             self.destroy()
             return
 
+        self.style = ttk.Style(self)
+        self.style.theme_use("clam")
+
         self.init_ui()
+        self.apply_theme()
         self.load_sample()
 
-        self.bind("<Control-o>", lambda e: self.open_file())
-        self.bind("<Control-s>", lambda e: self.save_file())
+        self.bind("<Control-KeyPress>", self.on_global_ctrl)
         self.bind("<F5>", lambda e: self.compile_code())
         self.bind("<F9>", lambda e: self.run_code())
         self.bind("<F10>", lambda e: self.step_code())
@@ -119,24 +171,27 @@ class App(tk.Tk):
         ttk.Button(top, text="Шаг (F10)", command=self.step_code).pack(side=tk.LEFT, padx=2)
         ttk.Button(top, text="Сброс", command=self.reset_code).pack(side=tk.LEFT, padx=2)
 
+        ttk.Separator(top, orient=tk.VERTICAL).pack(side=tk.LEFT, fill=tk.Y, padx=8)
+        self.theme_btn = ttk.Button(top, text="Тёмная тема", command=self.toggle_theme)
+        self.theme_btn.pack(side=tk.LEFT, padx=2)
+
         self.status_lbl = tk.StringVar(value="Статус: Не скомпилировано")
         ttk.Label(top, textvariable=self.status_lbl, font=("Segoe UI", 9, "bold")).pack(side=tk.RIGHT, padx=6)
 
-        self.main_pane = tk.PanedWindow(self, orient=tk.HORIZONTAL, sashwidth=5, bg="#d0d0d0")
+        self.main_pane = tk.PanedWindow(self, orient=tk.HORIZONTAL, sashwidth=5)
         self.main_pane.pack(fill=tk.BOTH, expand=True, padx=6, pady=(0, 6))
 
         # левая панель - код и консоль
-        left = tk.PanedWindow(self.main_pane, orient=tk.VERTICAL, sashwidth=5, bg="#d0d0d0")
-        self.main_pane.add(left, width=500)
+        self.left_pane = tk.PanedWindow(self.main_pane, orient=tk.VERTICAL, sashwidth=5)
+        self.main_pane.add(self.left_pane, width=500)
 
-        ed_box = ttk.LabelFrame(left, text="Исходный код", padding=4)
-        left.add(ed_box, height=460)
+        ed_box = ttk.LabelFrame(self.left_pane, text="Исходный код", padding=4)
+        self.left_pane.add(ed_box, height=460)
 
         self.line_nums = tk.Text(
             ed_box, width=4, padx=4, takefocus=0, border=0,
-            bg="#f0f0f0", fg="#666666", state=tk.DISABLED, font=("Consolas", 11)
+            state=tk.DISABLED, font=("Consolas", 11)
         )
-        self.line_nums.tag_configure("bp", background="#ffcccc", foreground="#a00000")
         self.line_nums.pack(side=tk.LEFT, fill=tk.Y)
         self.line_nums.bind("<Button-1>", self.on_line_num_click)
 
@@ -150,28 +205,38 @@ class App(tk.Tk):
         self.editor.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         ed_scroll.config(command=self.on_bar_scroll)
 
-        self.editor.tag_configure("err_line", background="#ffd6d6")
-        self.editor.tag_configure("cur_line", background="#d9ecff")
         self.editor.bind("<KeyRelease>", self.on_code_edit)
         self.editor.bind("<ButtonRelease-1>", lambda e: self.update_lines())
         self.editor.bind("<MouseWheel>", lambda e: self.after(1, self.update_lines))
+        self.editor.bind("<Control-KeyPress>", self.on_text_ctrl)
+        self.editor.bind("<Button-3>", self.show_editor_menu)
 
-        con_box = ttk.LabelFrame(left, text="Вывод и ошибки", padding=4)
-        left.add(con_box, height=180)
+        con_box = ttk.LabelFrame(self.left_pane, text="Вывод и ошибки", padding=4)
+        self.left_pane.add(con_box, height=180)
 
         con_scroll = ttk.Scrollbar(con_box, orient=tk.VERTICAL)
         con_scroll.pack(side=tk.RIGHT, fill=tk.Y)
 
         self.console = tk.Text(
             con_box, height=8, state=tk.DISABLED, font=("Consolas", 10),
-            bg="#1e1e1e", fg="#e6e6e6", yscrollcommand=con_scroll.set
+            yscrollcommand=con_scroll.set
         )
         self.console.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         con_scroll.config(command=self.console.yview)
+        self.console.bind("<Control-KeyPress>", self.on_text_ctrl)
+        self.console.bind("<Button-3>", self.show_console_menu)
 
-        self.console.tag_configure("err", foreground="#ff6b6b")
-        self.console.tag_configure("ok", foreground="#7bed9f")
-        self.console.tag_configure("info", foreground="#70a1ff")
+        # контекстные меню
+        self.ed_menu = tk.Menu(self, tearoff=0)
+        self.ed_menu.add_command(label="Вырезать", command=lambda: self.do_cut(self.editor))
+        self.ed_menu.add_command(label="Копировать", command=lambda: self.editor.event_generate("<<Copy>>"))
+        self.ed_menu.add_command(label="Вставить", command=lambda: self.do_paste(self.editor))
+        self.ed_menu.add_separator()
+        self.ed_menu.add_command(label="Выделить всё", command=lambda: self.editor.tag_add("sel", "1.0", "end-1c"))
+
+        self.con_menu = tk.Menu(self, tearoff=0)
+        self.con_menu.add_command(label="Копировать", command=lambda: self.console.event_generate("<<Copy>>"))
+        self.con_menu.add_command(label="Выделить всё", command=lambda: self.console.tag_add("sel", "1.0", "end-1c"))
 
         # средняя панель - ПОЛИЗ
         poliz_box = ttk.LabelFrame(self.main_pane, text="ПОЛИЗ", padding=4)
@@ -192,16 +257,15 @@ class App(tk.Tk):
         self.poliz_table.column("item", width=200, anchor=tk.W)
         self.poliz_table.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         p_scroll.config(command=self.poliz_table.yview)
-        self.poliz_table.tag_configure("cur", background="#ffe082")
         self.poliz_table.bind("<Button-1>", self.on_poliz_click)
         self.poliz_table.bind("<Double-1>", self.on_poliz_double_click)
 
         # правая панель - стек и переменные
-        right = tk.PanedWindow(self.main_pane, orient=tk.VERTICAL, sashwidth=5, bg="#d0d0d0")
-        self.main_pane.add(right, width=340)
+        self.right_pane = tk.PanedWindow(self.main_pane, orient=tk.VERTICAL, sashwidth=5)
+        self.main_pane.add(self.right_pane, width=340)
 
-        st_box = ttk.LabelFrame(right, text="Стек (вершина сверху)", padding=4)
-        right.add(st_box, height=280)
+        st_box = ttk.LabelFrame(self.right_pane, text="Стек (вершина сверху)", padding=4)
+        self.right_pane.add(st_box, height=280)
 
         st_scroll = ttk.Scrollbar(st_box, orient=tk.VERTICAL)
         st_scroll.pack(side=tk.RIGHT, fill=tk.Y)
@@ -210,8 +274,8 @@ class App(tk.Tk):
         self.stack_box.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         st_scroll.config(command=self.stack_box.yview)
 
-        v_box = ttk.LabelFrame(right, text="Таблица переменных", padding=4)
-        right.add(v_box, height=340)
+        v_box = ttk.LabelFrame(self.right_pane, text="Таблица переменных", padding=4)
+        self.right_pane.add(v_box, height=340)
 
         v_scroll = ttk.Scrollbar(v_box, orient=tk.VERTICAL)
         v_scroll.pack(side=tk.RIGHT, fill=tk.Y)
@@ -229,6 +293,112 @@ class App(tk.Tk):
         self.vars_table.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         v_scroll.config(command=self.vars_table.yview)
         self.vars_table.bind("<Double-1>", self.on_var_double_click)
+
+    # Темы
+
+    def apply_theme(self):
+        t = THEMES[self.theme_name]
+        self.configure(bg=t["bg"])
+        self.theme_btn.config(text="Светлая тема" if self.theme_name == "dark" else "Тёмная тема")
+
+        self.style.configure(".", background=t["bg"], foreground=t["fg"], fieldbackground=t["panel_bg"], bordercolor=t["sash"])
+        self.style.configure("TFrame", background=t["bg"])
+        self.style.configure("TLabel", background=t["bg"], foreground=t["fg"])
+        self.style.configure("TLabelframe", background=t["bg"], foreground=t["fg"])
+        self.style.configure("TLabelframe.Label", background=t["bg"], foreground=t["fg"])
+        self.style.configure("TButton", background=t["btn_bg"], foreground=t["fg"], padding=(8, 4))
+        self.style.map("TButton", background=[("active", t["btn_active"])])
+        self.style.configure("TSeparator", background=t["sash"])
+        self.style.configure("Treeview", background=t["panel_bg"], foreground=t["fg"], fieldbackground=t["panel_bg"], rowheight=22)
+        self.style.configure("Treeview.Heading", background=t["btn_bg"], foreground=t["fg"])
+        self.style.map("Treeview", background=[("selected", t["tree_sel"])], foreground=[("selected", t["tree_sel_fg"])])
+        self.style.configure("Vertical.TScrollbar", background=t["btn_bg"], troughcolor=t["bg"])
+
+        for pane in (self.main_pane, self.left_pane, self.right_pane):
+            pane.config(bg=t["sash"])
+
+        self.line_nums.config(bg=t["line_bg"], fg=t["line_fg"])
+        self.line_nums.tag_configure("bp", background=t["bp_bg"], foreground=t["bp_fg"])
+
+        self.editor.config(bg=t["panel_bg"], fg=t["fg"], insertbackground=t["fg"], selectbackground=t["tree_sel"], selectforeground=t["tree_sel_fg"])
+        self.editor.tag_configure("err_line", background=t["err_line"])
+        self.editor.tag_configure("cur_line", background=t["cur_line"])
+
+        self.console.config(bg=t["con_bg"], fg=t["con_fg"], selectbackground=t["tree_sel"], selectforeground=t["tree_sel_fg"])
+        self.console.tag_configure("err", foreground=t["con_err"])
+        self.console.tag_configure("ok", foreground=t["con_ok"])
+        self.console.tag_configure("info", foreground=t["con_info"])
+
+        self.poliz_table.tag_configure("cur", background=t["poliz_cur"])
+        self.stack_box.config(bg=t["panel_bg"], fg=t["fg"], selectbackground=t["tree_sel"], selectforeground=t["tree_sel_fg"])
+
+    def toggle_theme(self):
+        self.theme_name = "dark" if self.theme_name == "light" else "light"
+        self.apply_theme()
+
+    # Копирование / вставка (любая раскладка)
+
+    def do_paste(self, w):
+        try:
+            if w.tag_ranges("sel"):
+                w.delete("sel.first", "sel.last")
+        except tk.TclError:
+            pass
+        w.event_generate("<<Paste>>")
+        self.after(1, self.update_lines)
+
+    def do_cut(self, w):
+        w.event_generate("<<Cut>>")
+        self.after(1, self.update_lines)
+
+    def on_text_ctrl(self, event):
+        w = event.widget
+        kc = event.keycode
+        if kc == 67:  # C
+            w.event_generate("<<Copy>>")
+            return "break"
+        if kc == 65:  # A
+            w.tag_add("sel", "1.0", "end-1c")
+            return "break"
+        if w == self.editor:
+            if kc == 86:  # V
+                self.do_paste(w)
+                return "break"
+            if kc == 88:  # X
+                self.do_cut(w)
+                return "break"
+            if kc == 90:  # Z
+                try:
+                    w.edit_undo()
+                except tk.TclError:
+                    pass
+                self.after(1, self.update_lines)
+                return "break"
+            if kc == 89:  # Y
+                try:
+                    w.edit_redo()
+                except tk.TclError:
+                    pass
+                self.after(1, self.update_lines)
+                return "break"
+        return None
+
+    def on_global_ctrl(self, event):
+        if event.keycode == 79:  # O
+            self.open_file()
+            return "break"
+        if event.keycode == 83:  # S
+            self.save_file()
+            return "break"
+        return None
+
+    def show_editor_menu(self, event):
+        self.ed_menu.tk_popup(event.x_root, event.y_root)
+
+    def show_console_menu(self, event):
+        self.con_menu.tk_popup(event.x_root, event.y_root)
+
+    # Отладчик и редактор
 
     def highlight_line(self, line):
         self.editor.tag_remove("cur_line", "1.0", tk.END)
@@ -336,7 +506,7 @@ class App(tk.Tk):
             "    return 1\n"
             "  else\n"
             "    return n * fact(n - 1);\n"
-            "end;"
+            "end;\n"
             "\n"
             "begin\n"
             "  res := fact(5);\n"
@@ -363,6 +533,7 @@ class App(tk.Tk):
             self.compiled = False
             self.breakpoints.clear()
             self.poliz = []
+            self.draw_poliz(-1)
             self.update_lines()
             self.log("Открыт файл: " + path, "info")
         except Exception as e:
